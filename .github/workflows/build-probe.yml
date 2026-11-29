@@ -1,0 +1,12 @@
+name: Build probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    name: Desktop probe
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      upload_to_release: false
+    secrets: inherit
