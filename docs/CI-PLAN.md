@@ -1,11 +1,11 @@
 # CI / Release Plan (GitHub Actions)
 
-Status: **workflows and native adapters are present and verified in GitHub Actions; the Whisper engine
-is still unconfigured**. The repository is pushed to `zaiffi04-coder/Transcribor` on `master`. CI run
-`46228973715` is green for unit tests, typecheck, web builds, Playwright/axe and XIAS design gates.
-Android build run `46229097720` produced an installable debug-key signed APK/AAB and passed
-`apksigner`, `aapt2` and `jarsigner` verification. The workflows below build both shells end-to-end;
-engine/pinning work is tracked separately in `docs/TASKS.md`.
+Status: **workflows, native adapters and pinned local engines are implemented**. The repository is
+pushed to `zaiffi04-coder/Transcribor` on `master`. Prior CI run `46228973715` was green for unit
+tests, typecheck, web builds, Playwright/axe and XIAS design gates. Prior Android build run
+`46229097720` produced an installable debug-key signed APK/AAB and passed `apksigner`, `aapt2` and
+`jarsigner` verification. A fresh CI/native build is required to verify the engine changes; see
+`docs/TASKS.md` for remaining platform smoke tests.
 
 ## 1. Target outcomes
 
@@ -26,13 +26,16 @@ download (see `docs/SECURITY-PRIVACY.md`).
 3. **Scaffold real apps — done:**
    - `apps/desktop`: Tauri v2 shell with `src-tauri/tauri.conf.json`, `Cargo.toml`, capabilities, icons.
    - `apps/mobile`: Vite React app + committed `android/` Capacitor platform project.
-4. **Implement the native engine (still pending):**
-   - The adapter command/plugin surfaces, cancellation, progress, cleanup, and export are implemented.
-   - Commit or submodule `whisper.cpp` at a fixed revision; record license/checksum in `THIRD_PARTY_NOTICES.md`.
-   - Desktop: `whisper-rs` or CMake binding to the pinned whisper.cpp; provision ffmpeg/ffprobe and pin model digests.
-   - Android: implement the existing `externalNativeBuild` JNI stub with pinned whisper.cpp and MediaCodec extraction.
+4. **Native engine — implemented, pending fresh CI verification:**
+   - Adapter command/plugin surfaces, cancellation, progress, cleanup, and export are implemented.
+   - `third_party/whisper.cpp` is a git submodule pinned to `v1.9.6` commit
+     `96ec4d9823e9d0211944172da35f9f29134af990`; licenses/pins are in `THIRD_PARTY_NOTICES.md`.
+   - Desktop: pinned `whisper-rs 0.16.0` / `whisper-rs-sys 0.15.0`, 30 s windows with 1 s overlap,
+     abort callback, chunk progress, verified model catalogs, and bundled LGPL FFmpeg sidecars.
+   - Android: JNI + MediaExtractor/MediaCodec decode with the pinned submodule and cancellation.
 5. **Build scripts — done:** root `build`, `build:desktop`, `build:mobile`, `tauri:build`, `cap:sync`.
-6. **Create GitHub secrets/variables** (§6) for signed Android and optional FFmpeg sidecar.
+6. **Create GitHub secrets/variables** (§6) for signed Android. FFmpeg sidecars are pinned in the
+   workflow; no repo variables are needed for desktop.
 
 ## 3. Workflow layout
 
@@ -72,21 +75,22 @@ Runs on `windows-latest`:
 1. Checkout, Node via `.nvmrc`, `npm ci`.
 2. `dtolnay/rust-toolchain@stable`.
 3. `swatinem/rust-cache@v2` with `workspaces: 'apps/desktop/src-tauri -> target'`.
-4. Verify tag matches app version (release mode only):
+4. Run `cargo test` for the Rust engine/unit tests.
+5. Verify tag matches app version (release mode only):
    compare `GITHUB_REF_NAME` (`vX.Y.Z`) with `tauri.conf.json` version.
-5. Provision the FFmpeg sidecar **only when** repo variables `FFMPEG_URL` and `FFMPEG_SHA256`
-   are set; the binary is downloaded and SHA256-verified into `apps/desktop/src-tauri/binaries/`.
-6. Build with `npm run tauri:build -- --bundles nsis`. The same step runs for manual and release
+6. Download the pinned LGPL FFmpeg zip, verify SHA-256, extract `ffmpeg.exe`/`ffprobe.exe` with
+   target-triple names into `apps/desktop/src-tauri/binaries/`, and bundle its `LICENSE.txt`.
+7. Build with `npm run tauri:build -- --bundles nsis`. The same step runs for manual and release
    builds; `tauri-apps/tauri-action` is intentionally not used because the project is already
    scaffolded and this keeps artifact/release handling explicit.
-7. Upload artifact `transcriptor-windows-x86_64` containing `*.exe` / `*.msi`. In release mode the
+8. Upload artifact `transcriptor-windows-x86_64` containing `*.exe` / `*.msi`. In release mode the
    same files are attached to the draft release with `softprops/action-gh-release@v2`.
 
 ### `_build-android.yml`
 
 Runs on `ubuntu-latest`:
 
-1. Checkout, Node via `.nvmrc`, `npm ci`.
+1. Checkout with `submodules: recursive` (pinned whisper.cpp), Node via `.nvmrc`, `npm ci`.
 2. `actions/setup-java@v4` with Temurin JDK **21** and Gradle cache.
 3. `android-actions/setup-android@v3`, then install `platforms;android-35`,
    `build-tools;35.0.0`, `ndk;27.2.12479018`, and `cmake;3.22.1`.
@@ -139,8 +143,6 @@ Repository variables (not secrets):
 
 | Variable | Used by | Notes |
 |---|---|---|
-| `FFMPEG_URL` | Windows | Optional pinned static FFmpeg download URL; sidecar step is skipped when unset |
-| `FFMPEG_SHA256` | Windows | Required when `FFMPEG_URL` is set |
 | `PUBLISH_RELEASES` | Release | Set to `true` to enable the approval-gated publish job; drafts remain the default |
 
 Start with **unsigned Windows builds** and **signed Android releases** (installable debug-key fallback
@@ -149,13 +151,13 @@ established.
 
 ## 7. Implementation order
 
-1. ✅ Repo hygiene done (UI barrel, fixture exceptions, stale docs, MIT license); GitHub push still pending.
+1. ✅ Repo hygiene done (UI barrel, fixture exceptions, stale docs, MIT license); GitHub push done.
 2. ✅ Scaffold `apps/desktop` and `apps/mobile`; commit `src-tauri/` and generated `android/`.
-3. Implement shared contract adapters in Rust and Kotlin/JNI (pending).
+3. ✅ Implement shared contract adapters in Rust and Java/JNI.
 4. ✅ Add `ci.yml` and verify tests/typecheck/web builds locally.
 5. ✅ Add `_build-desktop.yml`, `_build-android.yml`, and `build.yml`; verify artifacts on GitHub.
-6. Add signing secrets/variables and `release.yml`; produce a draft Release for `v0.1.0` (workflow present, secrets pending).
-7. ✅ Signature verification and generated release notes are wired; publish approval is gated by `PUBLISH_RELEASES`.
+6. ✅ Pin native sources/models and wire FFmpeg sidecars; fresh artifact verification pending.
+7. ✅ Signature verification and generated release notes are wired; publish approval is gated by `PUBLISH_RELEASES`. Android signing secrets remain optional.
 
 ## 8. Definition of done
 

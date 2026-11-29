@@ -6,10 +6,10 @@ Free, local, no-API video/audio transcription app.
 - **Android**: `.apk` via **Capacitor** (React UI + native transcription plugin)
 - **Core engine**: local `whisper.cpp` / Whisper models, FFmpeg audio extraction, no cloud API required
 
-> Status: **UI/contract complete, native engine pending**. Shared packages, the accessible React
-> workspace, both provider adapters, and CI/release workflows are implemented. Whisper inference and
-> audio decoding are explicit native stubs that report clear errors instead of faking transcripts.
-> Platform builds require toolchains not present in this environment.
+> Status: **UI/contract and native engine implemented; platform verification in progress**. Shared
+> packages, accessible React workspace, both provider adapters, pinned model catalogs, local Whisper
+> inference, and CI/release workflows are in place. Build/device verification happens in GitHub
+> Actions; this bootstrap environment has no Rust/NDK toolchains.
 
 ## Goals
 

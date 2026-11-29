@@ -1,9 +1,9 @@
 //! App-private Whisper model catalog and model manager.
 //!
-//! Models live in `<app data>/models/` as `<id>.gguf` plus `<id>.json` metadata.
-//! Download sources are pinned in `CATALOG`; SHA-256 is intentionally `None` until a
-//! maintainer records real digests from the trusted release. Downloads fail with
-//! `MODEL_CHECKSUM_MISSING` rather than installing unverified bytes.
+//! Models live in `<app data>/models/` as `<id>.bin` plus `<id>.json` metadata.
+//! Download sources, sizes and SHA-256 digests are pinned in `CATALOG` to the
+//! `ggerganov/whisper.cpp` revision `5359861c739e955e79d9a303bcbc70fb988958b1`.
+//! Unverified bytes are never installed.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -24,8 +24,8 @@ struct CatalogEntry {
     name: &'static str,
     size_bytes: u64,
     source: &'static str,
-    /// TODO: pin real digests from the trusted upstream release before enabling downloads.
-    sha256: Option<&'static str>,
+    /// Pinned SHA-256 from the trusted upstream LFS object.
+    sha256: &'static str,
     quantization: &'static str,
     recommended: Recommended,
     description: &'static str,
@@ -35,9 +35,9 @@ const CATALOG: [CatalogEntry; 3] = [
     CatalogEntry {
         id: "tiny.en-q5_1",
         name: "Whisper Tiny (EN)",
-        size_bytes: 32_000_000,
-        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin",
-        sha256: None,
+        size_bytes: 32_166_155,
+        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en-q5_1.bin?download=true",
+        sha256: "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b",
         quantization: "q5_1",
         recommended: Recommended::Mobile,
         description: "Fastest English-only model; best for low-power devices.",
@@ -45,9 +45,9 @@ const CATALOG: [CatalogEntry; 3] = [
     CatalogEntry {
         id: "base-q5_1",
         name: "Whisper Base",
-        size_bytes: 57_000_000,
-        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-        sha256: None,
+        size_bytes: 59_707_625,
+        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin?download=true",
+        sha256: "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
         quantization: "q5_1",
         recommended: Recommended::Both,
         description: "Balanced size/accuracy default for desktop and mobile.",
@@ -55,9 +55,9 @@ const CATALOG: [CatalogEntry; 3] = [
     CatalogEntry {
         id: "small-q5_1",
         name: "Whisper Small",
-        size_bytes: 181_000_000,
-        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
-        sha256: None,
+        size_bytes: 190_085_487,
+        source: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin?download=true",
+        sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
         quantization: "q5_1",
         recommended: Recommended::Desktop,
         description: "Higher accuracy; noticeably slower on CPU.",
@@ -116,7 +116,7 @@ fn models_dir(app: &AppHandle) -> Result<PathBuf> {
 
 pub fn installed_model_path(app: &AppHandle, id: &str) -> Result<PathBuf> {
     validate_model_id(id)?;
-    let path = models_dir(app)?.join(format!("{id}.gguf"));
+    let path = models_dir(app)?.join(format!("{id}.bin"));
     if !path.is_file() {
         return Err(AppError::new(
             code::MODEL_NOT_INSTALLED,
@@ -178,9 +178,9 @@ pub fn list_installed(app: &AppHandle) -> Result<Vec<ModelInfo>> {
                 error,
             )
         })?;
-        let gguf = directory.join(format!("{id}.gguf"));
-        let installed = gguf.is_file();
-        let actual_size = std::fs::metadata(&gguf).ok().map(|value| value.len());
+        let binary = directory.join(format!("{id}.bin"));
+        let installed = binary.is_file();
+        let actual_size = std::fs::metadata(&binary).ok().map(|value| value.len());
         let info = match CATALOG.iter().find(|item| item.id == id) {
             Some(item) => catalog_info(item, installed, actual_size.or(Some(metadata.size_bytes))),
             None => ModelInfo {
@@ -196,7 +196,7 @@ pub fn list_installed(app: &AppHandle) -> Result<Vec<ModelInfo>> {
         by_id.insert(id, info);
     }
 
-    // Also recognize a manually supplied `.gguf` without metadata. Downloads are pinned,
+    // Also recognize a manually supplied `.bin` without metadata. Downloads are pinned,
     // but power users may copy a verified model into the app-private directory themselves.
     let entries = std::fs::read_dir(&directory).map_err(|error| {
         AppError::caused_by(code::MODEL_IO, "Cannot read the models directory", error)
@@ -206,7 +206,7 @@ pub fn list_installed(app: &AppHandle) -> Result<Vec<ModelInfo>> {
             AppError::caused_by(code::MODEL_IO, "Cannot read a model directory entry", error)
         })?;
         let path = entry.path();
-        if path.extension().and_then(|value| value.to_str()) != Some("gguf") || !path.is_file() {
+        if path.extension().and_then(|value| value.to_str()) != Some("bin") || !path.is_file() {
             continue;
         }
         let id = path
@@ -258,6 +258,18 @@ impl Drop for DownloadGuard {
     }
 }
 
+/// Removes a partial model file on every failure path; dropping after a successful
+/// rename is harmless because the `.part` path no longer exists.
+struct PartialModelGuard {
+    path: PathBuf,
+}
+
+impl Drop for PartialModelGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 fn emit_model_event(app: &AppHandle, event: ModelEvent) -> Result<()> {
     app.emit(MODEL_EVENT, event).map_err(|error| {
         AppError::caused_by(code::EVENT_EMIT_FAILED, "Cannot emit model progress event", error)
@@ -303,15 +315,7 @@ async fn download_inner(app: &AppHandle, state: &AppState, id: &str) -> Result<(
         id: id.to_string(),
     };
 
-    let expected = entry.sha256.ok_or_else(|| {
-        AppError::new(
-            code::MODEL_CHECKSUM_MISSING,
-            format!(
-                "Model '{id}' has no pinned SHA-256 checksum. Verify the upstream release and pin it in the catalog before downloading."
-            ),
-        )
-    })?;
-
+    let expected = entry.sha256;
     let directory = models_dir(app)?;
     std::fs::create_dir_all(&directory).map_err(|error| {
         AppError::caused_by(code::MODEL_IO, "Cannot create the models directory", error)
@@ -336,7 +340,10 @@ async fn download_inner(app: &AppHandle, state: &AppState, id: &str) -> Result<(
         })?;
     let total = response.content_length().unwrap_or(0);
 
-    let part_path = directory.join(format!("{id}.gguf.part"));
+    let part_path = directory.join(format!("{id}.bin.part"));
+    let _partial_guard = PartialModelGuard {
+        path: part_path.clone(),
+    };
     let mut file = tokio::fs::File::create(&part_path).await.map_err(|error| {
         AppError::caused_by(code::MODEL_IO, "Cannot create the model download file", error)
     })?;
@@ -386,16 +393,24 @@ async fn download_inner(app: &AppHandle, state: &AppState, id: &str) -> Result<(
     })?;
     drop(file);
 
+    if downloaded != entry.size_bytes {
+        return Err(AppError::new(
+            code::MODEL_DOWNLOAD_FAILED,
+            format!(
+                "Model '{id}' had an unexpected size ({downloaded} bytes); the download was discarded."
+            ),
+        ));
+    }
+
     let actual = format!("{:x}", hasher.finalize());
     if !actual.eq_ignore_ascii_case(expected) {
-        let _ = std::fs::remove_file(&part_path);
         return Err(AppError::new(
             code::MODEL_CHECKSUM_MISMATCH,
             format!("SHA-256 mismatch for model '{id}'; the downloaded file was discarded."),
         ));
     }
 
-    let final_path = directory.join(format!("{id}.gguf"));
+    let final_path = directory.join(format!("{id}.bin"));
     std::fs::rename(&part_path, &final_path).map_err(|error| {
         AppError::caused_by(code::MODEL_IO, "Cannot finalize the model file", error)
     })?;
@@ -431,7 +446,7 @@ async fn download_inner(app: &AppHandle, state: &AppState, id: &str) -> Result<(
 pub fn delete(app: &AppHandle, id: &str) -> Result<()> {
     validate_model_id(id)?;
     let directory = models_dir(app)?;
-    let model = directory.join(format!("{id}.gguf"));
+    let model = directory.join(format!("{id}.bin"));
     let metadata = directory.join(format!("{id}.json"));
     if !model.is_file() && !metadata.is_file() {
         return Err(AppError::new(

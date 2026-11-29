@@ -31,6 +31,7 @@ pub mod code {
     pub const EXTRACTION_FAILED: &str = "EXTRACTION_FAILED";
 
     pub const ENGINE_NOT_CONFIGURED: &str = "ENGINE_NOT_CONFIGURED";
+    pub const INFERENCE_FAILED: &str = "INFERENCE_FAILED";
     pub const JOB_NOT_FOUND: &str = "JOB_NOT_FOUND";
     pub const JOB_CANCELLED: &str = "JOB_CANCELLED";
     pub const TRANSCRIPT_NOT_READY: &str = "TRANSCRIPT_NOT_READY";

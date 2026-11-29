@@ -2,11 +2,15 @@
 //!
 //! No audio bytes cross the WebView bridge: commands accept and return file paths only.
 //! The normalization contract is **16 kHz, mono, PCM16 WAV** (`pcm_s16le`), which is what
-//! Whisper expects. ffmpeg/ffprobe are optional sidecars: if none is configured we return
-//! explicit `*_NOT_CONFIGURED` errors rather than pretending extraction worked.
+//! Whisper expects. FFmpeg/ffprobe are bundled as Tauri sidecars; env overrides and PATH
+//! remain available for development. If none is found we return explicit
+//! `*_NOT_CONFIGURED` errors rather than pretending extraction worked.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use tauri::AppHandle;
+use tauri_plugin_shell::ShellExt;
 
 use crate::error::{code, AppError, Result};
 use crate::types::{ExtractionResult, MediaProbe};
@@ -58,9 +62,9 @@ pub fn validate_media_path(path: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Resolve an optional sidecar from an explicit env override or PATH.
+/// Resolve a sidecar from an env override, the Tauri-bundled binary, or PATH.
 /// CI can set `TRANSCRIPTOR_FFMPEG` / `TRANSCRIPTOR_FFPROBE` to pinned binaries.
-fn resolve_sidecar(name: &str) -> Option<PathBuf> {
+fn resolve_sidecar(name: &str, app: &AppHandle) -> Option<PathBuf> {
     let env_key = match name {
         "ffmpeg" => "TRANSCRIPTOR_FFMPEG",
         "ffprobe" => "TRANSCRIPTOR_FFPROBE",
@@ -68,6 +72,13 @@ fn resolve_sidecar(name: &str) -> Option<PathBuf> {
     };
     if let Some(override_path) = std::env::var_os(env_key) {
         let candidate = PathBuf::from(override_path);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    if let Ok(sidecar) = app.shell().sidecar(name) {
+        let command: Command = sidecar.into();
+        let candidate = PathBuf::from(command.get_program());
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -110,9 +121,9 @@ fn basic_probe(path: &Path, note: Option<String>) -> Result<MediaProbe> {
 }
 
 /// Full probe used by the standalone command. Requires an ffprobe sidecar.
-pub fn probe(path: &str) -> Result<MediaProbe> {
+pub fn probe(path: &str, app: &AppHandle) -> Result<MediaProbe> {
     let path = validate_media_path(path)?;
-    let ffprobe = resolve_sidecar("ffprobe").ok_or_else(|| {
+    let ffprobe = resolve_sidecar("ffprobe", app).ok_or_else(|| {
         AppError::new(
             code::PROBE_NOT_CONFIGURED,
             "ffprobe is not configured. Set TRANSCRIPTOR_FFPROBE or add ffprobe to PATH to read media duration.",
@@ -158,10 +169,10 @@ pub fn probe(path: &str) -> Result<MediaProbe> {
 
 /// Pipeline probe: validates the file, uses ffprobe when available, and otherwise
 /// continues with path-only metadata (the missing duration is reported to the UI).
-pub fn probe_for_pipeline(path: &str) -> Result<MediaProbe> {
+pub fn probe_for_pipeline(path: &str, app: &AppHandle) -> Result<MediaProbe> {
     let validated = validate_media_path(path)?;
-    if resolve_sidecar("ffprobe").is_some() {
-        probe(path)
+    if resolve_sidecar("ffprobe", app).is_some() {
+        probe(path, app)
     } else {
         basic_probe(
             &validated,
@@ -170,14 +181,15 @@ pub fn probe_for_pipeline(path: &str) -> Result<MediaProbe> {
     }
 }
 
-/// Write a normalized WAV into a caller-owned working directory.
-///
-/// Note: this produces one normalized file. Splitting it into overlapping chunks belongs
-/// in the chunk planner (TODO), which will feed `WhisperEngine::transcribe_chunk` windows
-/// with 1-3 s overlap. The engine itself is not wired up yet.
-pub fn extract_audio(media_path: &str, work_dir: &Path) -> Result<ExtractionResult> {
+/// Write a normalized WAV into a caller-owned working directory. The local engine
+/// splits this file into overlapping windows after extraction.
+pub fn extract_audio(
+    media_path: &str,
+    work_dir: &Path,
+    app: &AppHandle,
+) -> Result<ExtractionResult> {
     let input = validate_media_path(media_path)?;
-    let ffmpeg = resolve_sidecar("ffmpeg").ok_or_else(|| {
+    let ffmpeg = resolve_sidecar("ffmpeg", app).ok_or_else(|| {
         AppError::new(
             code::EXTRACTOR_NOT_CONFIGURED,
             "ffmpeg is not configured. Set TRANSCRIPTOR_FFMPEG or add ffmpeg to PATH to extract audio.",

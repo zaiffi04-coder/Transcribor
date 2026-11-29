@@ -40,8 +40,8 @@ Build a professional, free, local, no-API transcriptor with:
 ### M2 - Desktop MVP (Tauri)
 - [x] Initialize Tauri v2 app shell with React+Vite+TS.
 - [x] Rust commands: `probe_media` and `extract_audio` to 16 kHz mono PCM16 WAV (require an ffmpeg sidecar; explicit error when absent).
-- [ ] Pin/provision the ffmpeg/ffprobe sidecar so extraction works out of the box.
-- [ ] Integrate pinned whisper.cpp/whisper-rs model inference (engine stub currently returns `ENGINE_NOT_CONFIGURED`).
+- [x] Pin/provision the ffmpeg/ffprobe sidecar so extraction works out of the box (LGPL build, verified zip SHA-256, Tauri `externalBin`).
+- [x] Integrate pinned local Whisper inference via `whisper-rs 0.16.0` / `whisper-rs-sys 0.15.0` with chunking, overlap merge and abort-aware cancellation.
 - [x] Stream phased progress events with chunk/ETA detail to the frontend.
 - [x] Export transcripts and save to a user-selected location via native dialog.
 - [x] Cancellation + RAII temporary-file cleanup.
@@ -51,15 +51,15 @@ Build a professional, free, local, no-API transcriptor with:
 ### M3 - Android MVP (Capacitor)
 - [x] Initialize Capacitor app shell with same React UI and committed Android platform.
 - [x] Create Capacitor plugin `TranscriptionPlugin` with all contract methods and typed TS wrapper.
-- [ ] Native Android: decode audio from video using MediaCodec/MediaExtractor to 16 kHz mono PCM16 WAV.
-- [ ] Native Android: run pinned whisper.cpp via JNI/NDK (small quantized models); stub currently reports `ENGINE_NOT_CONFIGURED`.
+- [x] Native Android: decode audio from video using MediaCodec/MediaExtractor to 16 kHz mono PCM16 WAV.
+- [x] Native Android: run pinned whisper.cpp via JNI/NDK (small quantized models) with cancellable chunk inference.
 - [x] SAF/file picking (no `File.path` assumption), foreground service + notification for long jobs.
 - [x] Cancellation + temporary-file cleanup and structured errors.
 - [x] Package APK/AAB via CI (`build.yml` target `android` or `both`; debug-key signed until release keystore secrets are set).
 - [ ] Smoke-test APK/AAB on a real device.
 
 ### M4 - Quality & productization
-- [x] Model manager UI: download, progress, delete, storage usage (native checksum verification paths implemented; digests still need pinning).
+- [x] Model manager UI: download, progress, delete, storage usage, pinned HTTPS sources with byte-size and SHA-256 verification.
 - [x] Cancellation with guard/acknowledgement and temp cleanup (resume/checkpointing still pending).
 - [x] Language selection/auto-detect.
 - [x] Basic transcript editor (fix text, search, copy, merge/split segments).

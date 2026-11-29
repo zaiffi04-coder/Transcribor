@@ -443,5 +443,5 @@ contrast proof, and enabling controls that cannot act (dead `[download]` labels,
 - [x] `prefers-reduced-motion` disables non-essential transitions; no animated width/height/top/left.
 - [x] No network fonts, remote assets, emoji icons, GPL/unclear-license assets, secrets, or audio blobs crossing the WebView bridge.
 - [x] Anti-slop list in §8 checked; no card-inside-card, gradient, neon glow, or decorative status dots.
-- [ ] UI smoke + axe-core tests pass; keyboard-only pass from pick → start → cancel → export → dismiss error succeeds.
-      *(Six UI helper unit tests pass; browser-based smoke/axe pass is still pending.)*
+- [x] UI smoke + axe-core tests pass; keyboard-only pass from pick → start → cancel → export → dismiss error succeeds.
+      *(Six UI helper unit tests and the browser smoke/axe pass are green in CI run `46228973715`.)*

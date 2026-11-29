@@ -29,6 +29,8 @@ yarn-error.log*
 # Tauri / Rust
 apps/desktop/src-tauri/target/
 **/target/
+# CI-provisioned FFmpeg sidecars (never commit the downloaded binaries)
+apps/desktop/src-tauri/binaries/
 
 # Android / Capacitor
 apps/mobile/android/.gradle/

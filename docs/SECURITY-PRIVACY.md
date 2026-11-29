@@ -9,7 +9,8 @@ Transcriptor is **local-first**. Video/audio transcription happens on-device. No
 - **Media files**: read locally; never uploaded for transcription.
 - **Transcripts**: stored only where user saves/exports or in app-private job cache if enabled.
 - **Temp audio chunks**: app-private temp/cache; deleted after job completion/cancel/failure where possible.
-- **Models**: downloaded by explicit user action; stored in app-private model directory; checksums verified when available.
+- **Models**: downloaded by explicit user action from pinned HTTPS URLs; stored in an app-private
+  model directory; installed only after exact byte-size and SHA-256 verification.
 
 ## Network policy
 
@@ -40,7 +41,8 @@ Not allowed in core:
 
 ## Supply chain
 
-- Pin dependency versions.
-- Verify model checksums.
-- Vendor or pin whisper.cpp revision.
+- Pin dependency versions and native source revisions (see `THIRD_PARTY_NOTICES.md`).
+- Verify model byte sizes and SHA-256 digests before install.
+- Android builds the pinned `v1.9.6` whisper.cpp submodule; desktop uses pinned `whisper-rs`
+  crate versions; Windows FFmpeg sidecars are checksum-verified in CI.
 - Review native dependencies for license compatibility.

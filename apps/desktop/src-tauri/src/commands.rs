@@ -31,14 +31,18 @@ pub fn delete_model(app: AppHandle, id: String) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn probe_media(path: String) -> Result<MediaProbe> {
-    audio::probe(&path)
+pub fn probe_media(app: AppHandle, path: String) -> Result<MediaProbe> {
+    audio::probe(&path, &app)
 }
 
 /// Diagnostic extraction. Requires a caller-owned target directory so temporary files
 /// never outlive their owner; managed jobs use their own guarded working directory.
 #[tauri::command]
-pub fn extract_audio(path: String, target_dir: Option<String>) -> Result<ExtractionResult> {
+pub fn extract_audio(
+    app: AppHandle,
+    path: String,
+    target_dir: Option<String>,
+) -> Result<ExtractionResult> {
     let target = target_dir
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| {
@@ -47,7 +51,7 @@ pub fn extract_audio(path: String, target_dir: Option<String>) -> Result<Extract
                 "Provide targetDir for standalone extraction; jobs manage their own temp directory.",
             )
         })?;
-    audio::extract_audio(&path, &PathBuf::from(target))
+    audio::extract_audio(&path, &PathBuf::from(target), &app)
 }
 
 #[tauri::command]

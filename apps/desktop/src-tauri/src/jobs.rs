@@ -38,7 +38,7 @@ struct JobState {
 struct Job {
     id: String,
     request: TranscriptionRequest,
-    cancel_requested: AtomicBool,
+    cancel_requested: Arc<AtomicBool>,
     state: Mutex<JobState>,
     transcript: Mutex<Option<Transcript>>,
     normalized_wav: Mutex<Option<PathBuf>>,
@@ -49,7 +49,7 @@ impl Job {
         Self {
             id,
             request,
-            cancel_requested: AtomicBool::new(false),
+            cancel_requested: Arc::new(AtomicBool::new(false)),
             state: Mutex::new(JobState {
                 snapshot: JobSnapshot {
                     status: JobStatus::Queued,
@@ -369,7 +369,7 @@ fn run_pipeline(app: &AppHandle, job: &Arc<Job>) -> Result<()> {
         None,
         None,
     )?;
-    let probe = audio::probe_for_pipeline(&job.request.media_path)?;
+    let probe = audio::probe_for_pipeline(&job.request.media_path, app)?;
     job.set_progress(app, ProgressPhase::Probing, 100, probe.note.clone(), None, None, None)?;
     job.check_cancelled(app)?;
 
@@ -390,7 +390,7 @@ fn run_pipeline(app: &AppHandle, job: &Arc<Job>) -> Result<()> {
         None,
         None,
     )?;
-    let extracted = audio::extract_audio(&job.request.media_path, temp.path())?;
+    let extracted = audio::extract_audio(&job.request.media_path, temp.path(), app)?;
     *lock(&job.normalized_wav) = Some(PathBuf::from(&extracted.wav_path));
     job.set_progress(
         app,
@@ -403,7 +403,7 @@ fn run_pipeline(app: &AppHandle, job: &Arc<Job>) -> Result<()> {
     )?;
     job.check_cancelled(app)?;
 
-    // Phase 3: inference. The engine is intentionally unconfigured for now.
+    // Phase 3: local Whisper inference (30 s windows, 1 s overlap, abort-aware).
     job.set_status(
         app,
         JobStatus::Transcribing,
@@ -415,54 +415,56 @@ fn run_pipeline(app: &AppHandle, job: &Arc<Job>) -> Result<()> {
     let wav_path = lock(&job.normalized_wav)
         .clone()
         .ok_or_else(|| AppError::new(code::INTERNAL, "Normalized WAV is missing"))?;
-    // TODO: real chunk planner with 1-3 s overlap. For now there is one whole-file window,
-    // which is enough to surface chunk progress fields and to fail honestly at the engine.
-    let chunks = vec![ChunkRequest {
+    let request = ChunkRequest {
         wav_path,
         model_path,
         language: job.request.language.clone(),
         chunk_index: 1,
-    }];
-    let chunk_total = chunks.len();
+    };
     let engine = engine::engine();
-    let mut segments: Vec<Segment> = Vec::new();
-    for (offset, chunk) in chunks.iter().enumerate() {
-        job.check_cancelled(app)?;
-        let chunk_index = offset + 1;
-        let started = Instant::now();
-        job.set_progress(
-            app,
-            ProgressPhase::Transcribing,
-            ((offset * 100) / chunk_total) as u8,
-            Some(format!("Transcribing chunk {chunk_index} of {chunk_total}")),
-            Some(chunk_index),
-            Some(chunk_total),
-            None,
-        )?;
-        let chunk_segments = engine.transcribe_chunk(chunk)?;
-        if !chunk_segments.is_empty() {
-            emit(
+    let transcribe_started = Instant::now();
+    job.set_progress(
+        app,
+        ProgressPhase::Transcribing,
+        0,
+        Some("Transcribing local audio".to_string()),
+        Some(0),
+        None,
+        None,
+    )?;
+    let output = engine.transcribe(
+        &request,
+        Arc::clone(&job.cancel_requested),
+        &|chunk_index, chunk_total, chunk_segments| {
+            let elapsed_ms = transcribe_started.elapsed().as_millis() as u64;
+            let eta_ms = if chunk_index < chunk_total && chunk_index > 0 {
+                Some((elapsed_ms / chunk_index as u64) * (chunk_total - chunk_index) as u64)
+            } else {
+                Some(0)
+            };
+            let percent = ((chunk_index * 100) / chunk_total.max(1)) as u8;
+            job.set_progress(
                 app,
-                JobEvent::Partial {
-                    job_id: job.id.clone(),
-                    segments: chunk_segments.clone(),
-                },
+                ProgressPhase::Transcribing,
+                percent,
+                Some(format!("Chunk {chunk_index} of {chunk_total} finished in {elapsed_ms} ms")),
+                Some(chunk_index),
+                Some(chunk_total),
+                eta_ms,
             )?;
-            segments.extend(chunk_segments);
-        }
-        let elapsed_ms = started.elapsed().as_millis() as u64;
-        job.set_progress(
-            app,
-            ProgressPhase::Transcribing,
-            ((chunk_index * 100) / chunk_total) as u8,
-            Some(format!(
-                "Chunk {chunk_index} of {chunk_total} finished in {elapsed_ms} ms"
-            )),
-            Some(chunk_index),
-            Some(chunk_total),
-            None,
-        )?;
-    }
+            if !chunk_segments.is_empty() {
+                emit(
+                    app,
+                    JobEvent::Partial {
+                        job_id: job.id.clone(),
+                        segments: chunk_segments.to_vec(),
+                    },
+                )?;
+            }
+            Ok(())
+        },
+    )?;
+    let segments = output.segments;
     job.check_cancelled(app)?;
 
     // Phase 4: merge. Overlap dedupe/offsets live in @transcriptor/core; native side

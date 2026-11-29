@@ -3,6 +3,10 @@ package com.transcriptor.app;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.media.AudioFormat;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.Log;
@@ -22,6 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -30,8 +35,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
@@ -54,7 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Capacitor 7 Android adapter for the shared transcription contract.
  *
  * Design constraints (see docs/ARCHITECTURE.md):
- *  - No cloud STT. All inference is local through the whisper.cpp JNI stub.
+ *  - No cloud STT. All inference is local through the pinned whisper.cpp JNI library.
  *  - No audio blobs cross the bridge: pickMedia() copies a SAF document into app cache and
  *    returns only { path, name }; every later stage passes file paths.
  *  - Long work is cancellable, emits phased progress, and cleans up temp files.
@@ -71,21 +79,27 @@ public class TranscriptionPlugin extends Plugin {
 
     private static final String MODELS_DIR = "models";
     private static final String MEDIA_CACHE_DIR = "media";
-    private static final String PENDING_CHECKSUM = "PENDING_PIN";
+    private static final String JOB_CACHE_DIR = "jobs";
+    private static final String MODEL_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1";
 
     /** Native inference consumes 16 kHz mono PCM16 WAV only. */
     private static final String AUDIO_CONTRACT = "16kHz mono PCM16 WAV";
     private static final long CHUNK_MS = 30_000L;
     private static final int OVERLAP_MS = 1_000;
+    private static final long TIMEOUT_US = 100_000L;
+    private static final String KEY_PCM_ENCODING = "pcm-encoding";
+    private static final int PCM_ENCODING_FLOAT = 4;
 
     private static final String ERR_ENGINE = "ENGINE_NOT_CONFIGURED";
-    private static final String ERR_EXTRACTION = "EXTRACTION_NOT_CONFIGURED";
+    private static final String ERR_EXTRACTION = "EXTRACTION_FAILED";
     private static final String ERR_MODEL_SOURCE = "MODEL_SOURCE_NOT_CONFIGURED";
     private static final String ERR_CHECKSUM = "CHECKSUM_MISMATCH";
 
     private static final boolean NATIVE_LIBRARY_LOADED = loadNativeLibrary();
 
     private final ConcurrentMap<String, Job> jobs = new ConcurrentHashMap<>();
+    /** Lets the static JNI progress callback find the owning plugin/job. */
+    private static final ConcurrentMap<String, TranscriptionPlugin> jobOwners = new ConcurrentHashMap<>();
     private final AtomicInteger jobSequence = new AtomicInteger();
     private final ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "transcriptor-worker");
@@ -99,8 +113,8 @@ public class TranscriptionPlugin extends Plugin {
     private PendingExport pendingExport;
 
     // ---------------------------------------------------------------------
-    // Native bridge. The C++ stub deliberately refuses to infer until a pinned
-    // whisper.cpp is vendored and built; see cpp/whisper_jni.cpp.
+    // Native bridge. Paths only: no audio bytes cross the Capacitor/JNI boundary.
+    // See cpp/whisper_jni.cpp for the matching JNI signatures.
     // ---------------------------------------------------------------------
 
     static boolean loadNativeLibrary() {
@@ -116,7 +130,31 @@ public class TranscriptionPlugin extends Plugin {
     private static native boolean nativeIsAvailable();
 
     /** Returns a JSON array of { startMs, endMs, text, confidence? } segments. */
-    private static native String nativeTranscribe(String wavPath, String modelPath, String language);
+    private static native String nativeTranscribe(String jobId, String wavPath, String modelPath,
+                                                  String language, long chunkMs, int overlapMs);
+
+    private static native void nativeCancel(String jobId);
+
+    /** Called from native code while decoding chunks; keep in sync with whisper_jni.cpp. */
+    private static void nativeOnProgress(String jobId, int chunkIndex, int chunkTotal, int percent) {
+        if (jobId == null) {
+            return;
+        }
+        TranscriptionPlugin plugin = jobOwners.get(jobId);
+        if (plugin == null) {
+            return;
+        }
+        Job job = plugin.jobs.get(jobId);
+        if (job == null || job.cancelled.get() || isTerminal(job.status)) {
+            return;
+        }
+        int bounded = Math.max(20, Math.min(85, percent));
+        long etaMs = -1L;
+        if (chunkTotal > 0 && job.durationMs > 0 && percent > 0) {
+            etaMs = Math.round(job.durationMs * (100.0 - percent) / 100.0);
+        }
+        plugin.emitProgress(job, bounded, "Decoding chunk", chunkIndex, chunkTotal, etaMs);
+    }
 
     private static boolean isEngineAvailable() {
         if (!NATIVE_LIBRARY_LOADED) {
@@ -185,7 +223,7 @@ public class TranscriptionPlugin extends Plugin {
         File dir = modelsDir();
         JSArray models = new JSArray();
         for (ModelSpec spec : MODEL_CATALOG) {
-            File binary = new File(dir, spec.id + ".bin");
+            File binary = modelFile(spec);
             JSObject meta = readMetadata(new File(dir, spec.id + ".json"));
             boolean installed = binary.isFile() && meta != null && meta.optBoolean("installed", false);
 
@@ -197,9 +235,8 @@ public class TranscriptionPlugin extends Plugin {
                 .put("installed", installed)
                 .put("recommended", spec.recommended)
                 .put("quantization", spec.quantization)
-                // Intent record: SHA-256 must be pinned before a model can be installed.
-                .put("sha256", meta != null ? meta.optString("sha256", PENDING_CHECKSUM) : PENDING_CHECKSUM)
-                .put("source", meta != null ? meta.optString("source", "") : "");
+                .put("sha256", meta != null ? meta.optString("sha256", spec.sha256) : spec.sha256)
+                .put("source", meta != null ? meta.optString("source", spec.url) : spec.url);
             if (meta != null && meta.has("installedAt")) {
                 item.put("installedAt", meta.optString("installedAt", ""));
             }
@@ -218,7 +255,7 @@ public class TranscriptionPlugin extends Plugin {
             return;
         }
         if (isModelInstalled(spec.id)) {
-            File binary = new File(modelsDir(), spec.id + ".bin");
+            File binary = modelFile(spec);
             call.resolve(new JSObject()
                 .put("id", spec.id)
                 .put("installed", true)
@@ -226,22 +263,24 @@ public class TranscriptionPlugin extends Plugin {
             return;
         }
 
-        // Stage metadata even when no trusted source is configured so the UI can show intent.
-        writeMetadata(spec, false, 0L, PENDING_CHECKSUM, "UNCONFIGURED");
+        // The catalog is pinned to a trusted HF revision; explicit overrides are optional.
+        writeMetadata(spec, false, 0L, spec.sha256, spec.url);
 
-        String url = call.getString("url");
-        String expectedSha = call.getString("sha256");
-        if (isBlank(url) || isBlank(expectedSha)) {
+        String requestedUrl = call.getString("url");
+        String requestedSha = call.getString("sha256");
+        boolean override = !isBlank(requestedUrl) || !isBlank(requestedSha);
+        String url = override ? requestedUrl : spec.url;
+        String expectedSha = override ? requestedSha : spec.sha256;
+        if (override && (isBlank(url) || isBlank(expectedSha))) {
             reject(call, ERR_MODEL_SOURCE,
-                "Model source is not configured. Provide an explicit HTTPS url and pinned sha256. " +
-                "Metadata for '" + spec.id + "' was staged with a placeholder checksum.");
+                "Provide both an explicit HTTPS url and a pinned sha256, or neither.");
             return;
         }
-        if (!url.toLowerCase(Locale.US).startsWith("https://")) {
+        if (isBlank(url) || !url.toLowerCase(Locale.US).startsWith("https://")) {
             reject(call, ERR_MODEL_SOURCE, "Model downloads must use HTTPS from a trusted source.");
             return;
         }
-        if (!expectedSha.matches("(?i)^[0-9a-f]{64}$")) {
+        if (isBlank(expectedSha) || !expectedSha.matches("(?i)^[0-9a-f]{64}$")) {
             reject(call, "INVALID_CHECKSUM", "sha256 must be a 64-character hex digest.");
             return;
         }
@@ -260,9 +299,15 @@ public class TranscriptionPlugin extends Plugin {
         }
         File dir = modelsDir();
         boolean deleted = false;
-        String[] suffixes = { ".bin", ".json", ".bin.part" };
-        for (String suffix : suffixes) {
-            File file = new File(dir, spec.id + suffix);
+        File[] candidates = new File[] {
+            modelFile(spec),
+            new File(dir, spec.fileName + ".part"),
+            new File(dir, spec.id + ".json"),
+            // Legacy locations from before filenames were pinned to upstream names.
+            new File(dir, spec.id + ".bin"),
+            new File(dir, spec.id + ".bin.part"),
+        };
+        for (File file : candidates) {
             if (file.exists()) {
                 deleted |= file.delete();
             }
@@ -323,6 +368,7 @@ public class TranscriptionPlugin extends Plugin {
 
         Job job = new Job(media, mediaName, modelId, language, formats);
         jobs.put(job.id, job);
+        jobOwners.put(job.id, this);
         call.resolve(new JSObject().put("jobId", job.id));
 
         emitStatus(job, "queued", "Queued");
@@ -339,6 +385,13 @@ public class TranscriptionPlugin extends Plugin {
             return;
         }
         job.cancelled.set(true);
+        if (NATIVE_LIBRARY_LOADED) {
+            try {
+                nativeCancel(job.id);
+            } catch (Throwable ex) {
+                Log.w(TAG, "Unable to signal native cancellation", ex);
+            }
+        }
         if (!isTerminal(job.status)) {
             finishCancelled(job);
         }
@@ -564,25 +617,29 @@ public class TranscriptionPlugin extends Plugin {
     // ---------------------------------------------------------------------
 
     private void runJob(Job job) {
+        MediaProbe probe = null;
         try {
             emitStatus(job, "probing", "Probing media");
-            emitProgress(job, 3, "Reading media container", -1, -1, -1);
+            emitProgress(job, 2, "Reading media container", -1, -1, -1);
+            // Container probe also sets up the audio track before any inference work.
+            probe = probeMedia(job);
+            checkCancelled(job);
 
             // Fail clearly instead of fabricating transcripts.
             if (!isEngineAvailable()) {
                 throw new JobFailure(ERR_ENGINE,
-                    "Local whisper.cpp engine is not configured. Pin/build whisper.cpp and the JNI library.");
+                    "Local whisper.cpp engine is not available. Check the bundled native library.");
             }
 
-            // PENDING(MediaCodec): use MediaExtractor + MediaCodec to decode audio into
-            // a streaming 16 kHz mono PCM16 WAV file. No whole-file PCM in memory.
-            File wav = extractWav(job);
-            job.addTempFile(wav);
             emitStatus(job, "extracting", "Normalizing audio");
-            emitProgress(job, 15, "Audio normalized to " + AUDIO_CONTRACT, -1, -1, -1);
+            File wav = extractWav(job, probe);
+            probe.release();
+            probe = null;
             checkCancelled(job);
+            emitProgress(job, 18, "Audio normalized to " + AUDIO_CONTRACT, -1, -1, -1);
 
             emitStatus(job, "transcribing", "Running local Whisper model");
+            emitProgress(job, 20, "Starting local inference", -1, -1, -1);
             List<SegmentData> segments = transcribe(job, wav);
             job.segments.addAll(segments);
             emitPartial(job);
@@ -607,42 +664,257 @@ public class TranscriptionPlugin extends Plugin {
             Log.e(TAG, "Job " + job.id + " failed", ex);
             finishWithError(job, "INTERNAL_ERROR", "Transcription failed: " + ex.getClass().getSimpleName());
         } finally {
+            if (probe != null) {
+                probe.release();
+            }
+            jobOwners.remove(job.id);
             cleanupTempFiles(job);
             stopForegroundService(job.id);
         }
     }
 
-    private File extractWav(Job job) throws JobFailure {
-        // PENDING(MediaCodec): real implementation belongs here. It must write a
-        // 16 kHz, mono, 16-bit PCM WAV into the job temp directory and return the path.
-        throw new JobFailure(ERR_EXTRACTION,
-            "Audio extraction is not configured. MediaCodec/MediaExtractor decoder is pending.");
+    /** Probe reads the container duration (when present) and selects an audio track. */
+    private MediaProbe probeMedia(Job job) throws JobFailure {
+        MediaExtractor extractor = new MediaExtractor();
+        try {
+            extractor.setDataSource(job.mediaFile.getAbsolutePath());
+            int track = findAudioTrack(extractor);
+            if (track < 0) {
+                throw new JobFailure(ERR_EXTRACTION, "No audio track found in the selected media.");
+            }
+            extractor.selectTrack(track);
+            MediaFormat format = extractor.getTrackFormat(track);
+            long durationUs = format.containsKey(MediaFormat.KEY_DURATION)
+                ? format.getLong(MediaFormat.KEY_DURATION) : -1L;
+            if (durationUs > 0) {
+                job.durationMs = durationUs / 1000L;
+            }
+            String detail = durationUs > 0
+                ? "Audio track found; duration " + Math.round(durationUs / 1000.0) + " ms"
+                : "Audio track found; duration unavailable";
+            emitProgress(job, 6, detail, -1, -1, -1);
+            return new MediaProbe(extractor, format);
+        } catch (JobFailure failure) {
+            extractor.release();
+            throw failure;
+        } catch (Exception ex) {
+            extractor.release();
+            throw new JobFailure(ERR_EXTRACTION,
+                "Unable to probe media: " + ex.getClass().getSimpleName());
+        }
+    }
+
+    private static int findAudioTrack(MediaExtractor extractor) {
+        for (int i = 0; i < extractor.getTrackCount(); i++) {
+            MediaFormat format = extractor.getTrackFormat(i);
+            String mime = format.getString(MediaFormat.KEY_MIME);
+            if (mime != null && mime.startsWith("audio/")) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Streams decoded audio into a 16 kHz mono PCM16 WAV in the job temp dir.
+     * PCM is written incrementally; the whole file is never held in memory.
+     */
+    private File extractWav(Job job, MediaProbe probe) throws JobFailure, InterruptedException {
+        File dir = new File(getContext().getCacheDir(), JOB_CACHE_DIR + "/" + job.id);
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new JobFailure(ERR_EXTRACTION, "Unable to create the job temp directory.");
+        }
+        File wav = new File(dir, "audio.wav");
+        job.addTempFile(wav);
+        job.addTempFile(dir);
+
+        MediaCodec codec = null;
+        WavWriter writer = null;
+        try {
+            String mime = probe.format.getString(MediaFormat.KEY_MIME);
+            if (isBlank(mime)) {
+                throw new JobFailure(ERR_EXTRACTION, "Audio track has no MIME type.");
+            }
+            MediaFormat decodeFormat = probe.format;
+            // Some decoders ignore this; the actual output format is checked below.
+            decodeFormat.setInteger(KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(decodeFormat, null, null, 0);
+            codec.start();
+
+            writer = new WavWriter(wav);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            PcmResampler resampler = null;
+            boolean inputDone = false;
+            boolean outputDone = false;
+            int lastPercent = -1;
+            long lastEmitMs = 0L;
+
+            while (!outputDone) {
+                checkCancelled(job);
+
+                if (!inputDone) {
+                    int inputIndex = codec.dequeueInputBuffer(TIMEOUT_US);
+                    if (inputIndex >= 0) {
+                        ByteBuffer input = codec.getInputBuffer(inputIndex);
+                        if (input == null) {
+                            throw new JobFailure(ERR_EXTRACTION, "Decoder input buffer unavailable.");
+                        }
+                        input.clear();
+                        int size = probe.extractor.readSampleData(input, 0);
+                        if (size < 0) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, 0L,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            codec.queueInputBuffer(inputIndex, 0, size,
+                                probe.extractor.getSampleTime(), 0);
+                            probe.extractor.advance();
+                        }
+                    } else if (inputIndex < 0 && inputIndex != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        throw new JobFailure(ERR_EXTRACTION,
+                            "Decoder input failed with status " + inputIndex + ".");
+                    }
+                }
+
+                int outputIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US);
+                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    resampler = createResampler(codec.getOutputFormat(), probe.format, writer);
+                } else if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER ||
+                           outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
+                    continue;
+                } else if (outputIndex < 0) {
+                    throw new JobFailure(ERR_EXTRACTION,
+                        "Decoder output failed with status " + outputIndex + ".");
+                } else if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    codec.releaseOutputBuffer(outputIndex, false);
+                    outputDone = true;
+                } else if (info.size > 0) {
+                    if (resampler == null) {
+                        resampler = createResampler(codec.getOutputFormat(), probe.format, writer);
+                    }
+                    ByteBuffer output = codec.getOutputBuffer(outputIndex);
+                    if (output == null) {
+                        throw new JobFailure(ERR_EXTRACTION, "Decoder output buffer unavailable.");
+                    }
+                    output.order(ByteOrder.LITTLE_ENDIAN);
+                    output.position(info.offset);
+                    output.limit(info.offset + info.size);
+                    int channels = resampler.channels;
+                    int frames = info.size / (channels * (resampler.floatSamples ? 4 : 2));
+                    resampler.write(output, frames);
+                    codec.releaseOutputBuffer(outputIndex, false);
+
+                    long positionUs = info.presentationTimeUs >= 0
+                        ? info.presentationTimeUs : probe.extractor.getSampleTime();
+                    int percent = -1;
+                    long etaMs = -1L;
+                    if (positionUs >= 0 && job.durationMs > 0) {
+                        long positionMs = positionUs / 1000L;
+                        percent = 15 + (int) Math.round(
+                            (10.0 * Math.min(positionMs, job.durationMs)) / job.durationMs);
+                        etaMs = Math.max(0L, job.durationMs - positionMs);
+                    }
+                    long now = System.currentTimeMillis();
+                    if ((percent >= 0 && percent != lastPercent) || now - lastEmitMs > 1000L) {
+                        emitProgress(job, percent >= 0 ? percent : 15,
+                            "Decoding audio to " + AUDIO_CONTRACT, -1, -1,
+                            etaMs >= 0 ? etaMs : -1L);
+                        lastPercent = percent;
+                        lastEmitMs = now;
+                    }
+                } else {
+                    codec.releaseOutputBuffer(outputIndex, false);
+                }
+            }
+
+            if (writer.dataBytes() == 0L) {
+                throw new JobFailure(ERR_EXTRACTION, "Audio decoder produced no PCM samples.");
+            }
+            writer.finish();
+            return wav;
+        } catch (JobFailure failure) {
+            throw failure;
+        } catch (InterruptedException interrupted) {
+            throw interrupted;
+        } catch (Exception ex) {
+            Log.e(TAG, "Audio extraction failed", ex);
+            throw new JobFailure(ERR_EXTRACTION,
+                "Audio decode failed: " + ex.getClass().getSimpleName());
+        } finally {
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (IllegalStateException ignored) {
+                    // Codec may already be stopped after an error.
+                }
+                codec.release();
+            }
+            if (writer != null) {
+                writer.closeQuietly();
+            }
+            probe.release();
+        }
+    }
+
+    private static PcmResampler createResampler(MediaFormat outputFormat, MediaFormat trackFormat,
+                                                WavWriter writer) throws JobFailure {
+        int sampleRate = outputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+            ? outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            : trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+        int channels = outputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+            ? outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            : trackFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+        int encoding = outputFormat.containsKey(KEY_PCM_ENCODING)
+            ? outputFormat.getInteger(KEY_PCM_ENCODING)
+            : AudioFormat.ENCODING_PCM_16BIT;
+        boolean floatSamples = encoding == PCM_ENCODING_FLOAT;
+        if (sampleRate <= 0 || channels <= 0 ||
+            (encoding != AudioFormat.ENCODING_PCM_16BIT && !floatSamples)) {
+            throw new JobFailure(ERR_EXTRACTION,
+                "Unsupported decoder audio format: " + sampleRate + " Hz, " + channels +
+                " channels, encoding " + encoding + ".");
+        }
+        return new PcmResampler(sampleRate, channels, floatSamples, writer);
     }
 
     private List<SegmentData> transcribe(Job job, File wav) throws JobFailure, JSONException, InterruptedException {
-        File model = new File(modelsDir(), job.modelId + ".bin");
-        if (!model.isFile()) {
+        ModelSpec spec = findSpec(job.modelId);
+        File model = spec == null ? null : modelFile(spec);
+        if (model == null || !model.isFile()) {
             throw new JobFailure("MODEL_NOT_INSTALLED", "Model '" + job.modelId + "' is not installed.");
         }
 
         String raw;
         try {
             raw = nativeTranscribe(
+                job.id,
                 wav.getAbsolutePath(),
                 model.getAbsolutePath(),
-                isBlank(job.language) ? "auto" : job.language
+                isBlank(job.language) ? "auto" : job.language,
+                CHUNK_MS,
+                OVERLAP_MS
             );
-        } catch (IllegalStateException ex) {
+        } catch (Throwable ex) {
+            if (job.cancelled.get()) {
+                throw new InterruptedException("cancelled");
+            }
             String message = String.valueOf(ex.getMessage());
+            if (message.contains("CANCELLED")) {
+                throw new InterruptedException("cancelled");
+            }
             if (message.contains(ERR_ENGINE)) {
                 throw new JobFailure(ERR_ENGINE, message);
             }
-            throw new JobFailure("INFERENCE_FAILED", "Native inference failed.");
-        } catch (Throwable ex) {
+            if (message.contains("INVALID_WAV") || message.contains("AUDIO_READ_FAILED")) {
+                throw new JobFailure(ERR_EXTRACTION, message);
+            }
             throw new JobFailure("INFERENCE_FAILED",
-                "Native inference failed: " + ex.getClass().getSimpleName());
+                "Native inference failed: " + (message.isEmpty()
+                    ? ex.getClass().getSimpleName() : message));
         }
-        if (isBlank(raw)) {
+        checkCancelled(job);
+        if (raw == null) {
             throw new JobFailure("INFERENCE_FAILED", "Native engine returned no segments.");
         }
 
@@ -659,26 +931,41 @@ public class TranscriptionPlugin extends Plugin {
                 segment.confidence = item.optDouble("confidence");
             }
             segments.add(segment);
-            int chunkIndex = i + 1;
-            int percent = 20 + (int) Math.round((65.0 * chunkIndex) / Math.max(1, array.length()));
-            emitProgress(job, percent, "Decoding chunk", chunkIndex, array.length(), -1L);
         }
+        emitProgress(job, 86, "Decoded " + segments.size() + " segments", -1, -1, -1L);
         return segments;
     }
 
+    /** Conservative overlap dedupe, mirroring packages/core/src/chunk-merge.ts. */
     private List<SegmentData> mergeSegments(List<SegmentData> input) {
         List<SegmentData> sorted = new ArrayList<>(input);
         Collections.sort(sorted, Comparator.comparingLong(s -> s.startMs));
         List<SegmentData> merged = new ArrayList<>();
         for (SegmentData candidate : sorted) {
-            if (candidate.text == null || candidate.text.trim().isEmpty()) {
+            candidate.text = normalizeText(candidate.text);
+            String key = normalizeKey(candidate.text);
+            if (key.isEmpty()) {
                 continue;
             }
             if (!merged.isEmpty()) {
                 SegmentData previous = merged.get(merged.size() - 1);
                 if (candidate.startMs < previous.endMs) {
-                    if (normalizeText(candidate.text).equals(normalizeText(previous.text))) {
-                        previous.endMs = Math.max(previous.endMs, candidate.endMs);
+                    SegmentData duplicate = null;
+                    int from = Math.max(0, merged.size() - 8);
+                    for (int i = from; i < merged.size(); i++) {
+                        SegmentData recent = merged.get(i);
+                        boolean sameText = normalizeKey(recent.text).equals(key);
+                        boolean closeTime = Math.abs(recent.startMs - candidate.startMs)
+                            <= OVERLAP_MS + 1500L;
+                        boolean covered = candidate.startMs >= recent.startMs - 250L
+                            && candidate.endMs <= recent.endMs + 250L;
+                        if (sameText && (closeTime || covered)) {
+                            duplicate = recent;
+                            break;
+                        }
+                    }
+                    if (duplicate != null) {
+                        duplicate.endMs = Math.max(duplicate.endMs, candidate.endMs);
                         continue;
                     }
                     candidate.startMs = Math.max(candidate.startMs, previous.endMs);
@@ -687,6 +974,27 @@ public class TranscriptionPlugin extends Plugin {
             merged.add(candidate);
         }
         return merged;
+    }
+
+    private static String normalizeKey(String text) {
+        String normalized = normalizeText(text).toLowerCase(Locale.ROOT);
+        StringBuilder out = new StringBuilder();
+        boolean pendingSpace = false;
+        for (int i = 0; i < normalized.length(); i++) {
+            char c = normalized.charAt(i);
+            if (Character.isWhitespace(c)) {
+                if (out.length() > 0) {
+                    pendingSpace = true;
+                }
+            } else if (Character.isLetterOrDigit(c) || c >= 0x80) {
+                if (pendingSpace) {
+                    out.append(' ');
+                    pendingSpace = false;
+                }
+                out.append(c);
+            }
+        }
+        return out.toString().trim();
     }
 
     private JSObject buildTranscript(Job job) {
@@ -882,31 +1190,47 @@ public class TranscriptionPlugin extends Plugin {
     // Model metadata
     // ---------------------------------------------------------------------
 
+    /** Pinned HF revision shared with the desktop adapter. */
+    private static final String MODEL_BASE_URL =
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/" + MODEL_REVISION + "/";
+
     private static final ModelSpec[] MODEL_CATALOG = new ModelSpec[] {
-        new ModelSpec("tiny.en-q5_0", "Whisper Tiny EN Q5_0", 42L * 1024 * 1024, "mobile",
-            "q5_0", "Fastest local model; English only."),
-        new ModelSpec("base-q5_1", "Whisper Base Q5_1", 88L * 1024 * 1024, "mobile",
-            "q5_1", "Balanced accuracy and speed on phones."),
-        new ModelSpec("small-q5_0", "Whisper Small Q5_0", 250L * 1024 * 1024, "both",
-            "q5_0", "Higher accuracy; may be slow on mobile."),
+        new ModelSpec("tiny.en-q5_1", "ggml-tiny.en-q5_1.bin", "Whisper Tiny (EN)", 32166155L,
+            "mobile", "q5_1", "Fastest local model; English only.",
+            MODEL_BASE_URL + "ggml-tiny.en-q5_1.bin?download=true",
+            "c77c5766f1cef09b6b7d47f21b546cbddd4157886b3b5d6d4f709e91e66c7c2b"),
+        new ModelSpec("base-q5_1", "ggml-base-q5_1.bin", "Whisper Base", 59707625L,
+            "both", "q5_1", "Balanced accuracy and speed on phones.",
+            MODEL_BASE_URL + "ggml-base-q5_1.bin?download=true",
+            "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"),
+        new ModelSpec("small-q5_1", "ggml-small-q5_1.bin", "Whisper Small", 190085487L,
+            "desktop", "q5_1", "Higher accuracy; may be slow on mobile.",
+            MODEL_BASE_URL + "ggml-small-q5_1.bin?download=true",
+            "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"),
     };
 
     private static final class ModelSpec {
         final String id;
+        final String fileName;
         final String name;
         final long sizeBytes;
         final String recommended;
         final String quantization;
         final String description;
+        final String url;
+        final String sha256;
 
-        ModelSpec(String id, String name, long sizeBytes, String recommended,
-                  String quantization, String description) {
+        ModelSpec(String id, String fileName, String name, long sizeBytes, String recommended,
+                  String quantization, String description, String url, String sha256) {
             this.id = id;
+            this.fileName = fileName;
             this.name = name;
             this.sizeBytes = sizeBytes;
             this.recommended = recommended;
             this.quantization = quantization;
             this.description = description;
+            this.url = url;
+            this.sha256 = sha256;
         }
     }
 
@@ -931,15 +1255,22 @@ public class TranscriptionPlugin extends Plugin {
     }
 
     private boolean isModelInstalled(String id) {
-        File dir = modelsDir();
-        JSObject meta = readMetadata(new File(dir, id + ".json"));
-        return new File(dir, id + ".bin").isFile() && meta != null && meta.optBoolean("installed", false);
+        ModelSpec spec = findSpec(id);
+        if (spec == null) {
+            return false;
+        }
+        JSObject meta = readMetadata(new File(modelsDir(), id + ".json"));
+        return modelFile(spec).isFile() && meta != null && meta.optBoolean("installed", false);
+    }
+
+    private File modelFile(ModelSpec spec) {
+        return new File(modelsDir(), spec.fileName);
     }
 
     private void downloadAndVerify(ModelSpec spec, String url, String expectedSha, PluginCall call) {
         File dir = modelsDir();
-        File part = new File(dir, spec.id + ".bin.part");
-        File target = new File(dir, spec.id + ".bin");
+        File part = new File(dir, spec.fileName + ".part");
+        File target = modelFile(spec);
         try {
             HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(15_000);
@@ -965,6 +1296,13 @@ public class TranscriptionPlugin extends Plugin {
                     emitModelProgress(spec.id, percent, "Downloading model");
                 }
                 out.flush();
+            }
+            if (received != spec.sizeBytes) {
+                if (part.exists() && !part.delete()) {
+                    Log.w(TAG, "Unable to remove incomplete model file");
+                }
+                reject(call, "DOWNLOAD_FAILED", "Model size mismatch; file discarded.");
+                return;
             }
             String actualSha = hex(digest.digest());
             if (!actualSha.equalsIgnoreCase(expectedSha)) {
@@ -1216,6 +1554,182 @@ public class TranscriptionPlugin extends Plugin {
                 }
             }
             job.tempFiles.clear();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Extraction helpers
+    // ---------------------------------------------------------------------
+
+    /** Owns the extractor created during probing; release is idempotent. */
+    private static final class MediaProbe {
+        final MediaExtractor extractor;
+        final MediaFormat format;
+        private boolean released;
+
+        MediaProbe(MediaExtractor extractor, MediaFormat format) {
+            this.extractor = extractor;
+            this.format = format;
+        }
+
+        void release() {
+            if (!released) {
+                released = true;
+                extractor.release();
+            }
+        }
+    }
+
+    /** Incremental little-endian RIFF/WAVE writer; sizes are patched on finish. */
+    private static final class WavWriter {
+        private static final int HEADER_BYTES = 44;
+        private final File file;
+        private final OutputStream out;
+        private final byte[] pcmBuffer = new byte[16 * 1024];
+        private int buffered;
+        private long dataBytes;
+
+        WavWriter(File file) throws IOException {
+            this.file = file;
+            this.out = new BufferedOutputStream(new FileOutputStream(file), 64 * 1024);
+            byte[] header = new byte[HEADER_BYTES];
+            copyAscii("RIFF", header, 0);
+            putLe32(header, 4, 0L);
+            copyAscii("WAVE", header, 8);
+            copyAscii("fmt ", header, 12);
+            putLe32(header, 16, 16L);
+            putLe16(header, 20, 1);   // PCM
+            putLe16(header, 22, 1);   // mono
+            putLe32(header, 24, 16000L);
+            putLe32(header, 28, 32000L); // byte rate
+            putLe16(header, 32, 2);   // block align
+            putLe16(header, 34, 16);  // bits per sample
+            copyAscii("data", header, 36);
+            putLe32(header, 40, 0L);
+            out.write(header);
+        }
+
+        long dataBytes() {
+            return dataBytes;
+        }
+
+        void writeSample(short sample) throws IOException {
+            if (buffered + 2 > pcmBuffer.length) {
+                flushPcm();
+            }
+            pcmBuffer[buffered++] = (byte) (sample & 0xff);
+            pcmBuffer[buffered++] = (byte) ((sample >> 8) & 0xff);
+            dataBytes += 2L;
+        }
+
+        void finish() throws IOException {
+            flushPcm();
+            out.flush();
+            if (dataBytes > Integer.MAX_VALUE - HEADER_BYTES) {
+                throw new IOException("WAV data exceeds the 32-bit RIFF size limit");
+            }
+            try (RandomAccessFile random = new RandomAccessFile(file, "rw")) {
+                random.seek(4);
+                random.write(leInt(dataBytes + HEADER_BYTES - 8L));
+                random.seek(40);
+                random.write(leInt(dataBytes));
+            }
+        }
+
+        void closeQuietly() {
+            try {
+                out.close();
+            } catch (IOException ex) {
+                Log.w(TAG, "Unable to close WAV writer", ex);
+            }
+        }
+
+        private void flushPcm() throws IOException {
+            if (buffered > 0) {
+                out.write(pcmBuffer, 0, buffered);
+                buffered = 0;
+            }
+        }
+
+        private static void copyAscii(String value, byte[] target, int offset) {
+            byte[] bytes = value.getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(bytes, 0, target, offset, bytes.length);
+        }
+
+        private static void putLe16(byte[] target, int offset, int value) {
+            target[offset] = (byte) (value & 0xff);
+            target[offset + 1] = (byte) ((value >> 8) & 0xff);
+        }
+
+        private static void putLe32(byte[] target, int offset, long value) {
+            target[offset] = (byte) (value & 0xffL);
+            target[offset + 1] = (byte) ((value >> 8) & 0xffL);
+            target[offset + 2] = (byte) ((value >> 16) & 0xffL);
+            target[offset + 3] = (byte) ((value >> 24) & 0xffL);
+        }
+
+        private static byte[] leInt(long value) {
+            byte[] bytes = new byte[4];
+            putLe32(bytes, 0, value);
+            return bytes;
+        }
+    }
+
+    /** Downmixes interleaved decoder output and linearly resamples to 16 kHz. */
+    private static final class PcmResampler {
+        final int channels;
+        final boolean floatSamples;
+        private final double step;
+        private final WavWriter writer;
+        private long nextOutput;
+        private long previousIndex = -1L;
+        private float previousSample;
+
+        PcmResampler(int sourceRate, int channels, boolean floatSamples, WavWriter writer) {
+            this.channels = channels;
+            this.floatSamples = floatSamples;
+            this.step = (double) sourceRate / 16000.0;
+            this.writer = writer;
+        }
+
+        void write(ByteBuffer buffer, int frames) throws IOException {
+            for (int frame = 0; frame < frames; frame++) {
+                float sum = 0f;
+                for (int channel = 0; channel < channels; channel++) {
+                    float sample = floatSamples
+                        ? buffer.getFloat()
+                        : buffer.getShort() / 32768f;
+                    sum += sample;
+                }
+                float mono = sum / channels;
+                if (previousIndex < 0L) {
+                    previousIndex = 0L;
+                    previousSample = mono;
+                    writer.writeSample(toPcm16(mono));
+                    nextOutput = 1L;
+                    continue;
+                }
+                long index = previousIndex + 1L;
+                while ((double) nextOutput * step <= (double) index) {
+                    double position = (double) nextOutput * step;
+                    double fraction = (position - previousIndex) / (double) (index - previousIndex);
+                    float value = previousSample + (mono - previousSample) * (float) fraction;
+                    writer.writeSample(toPcm16(value));
+                    nextOutput++;
+                }
+                previousIndex = index;
+                previousSample = mono;
+            }
+        }
+
+        private static short toPcm16(float sample) {
+            int value = Math.round(sample * 32767f);
+            if (value > 32767) {
+                value = 32767;
+            } else if (value < -32768) {
+                value = -32768;
+            }
+            return (short) value;
         }
     }
 

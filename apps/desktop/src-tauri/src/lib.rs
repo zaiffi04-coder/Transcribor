@@ -4,8 +4,8 @@
 //! - `commands`  - IPC surface used by the React provider
 //! - `models`    - app-private model catalog, download/verify/delete
 //! - `jobs`      - registry, phases, cancellation, temp cleanup, events
-//! - `engine`    - Whisper boundary (currently unconfigured on purpose)
-//! - `audio`     - path validation, optional ffmpeg/ffprobe sidecars, WAV normalization
+//! - `engine`    - pinned local whisper.cpp inference, chunking, cancellation
+//! - `audio`     - path validation, bundled ffmpeg/ffprobe sidecars, WAV normalization
 //! - `format`    - TXT/SRT/VTT/JSON exporters (no local paths in output)
 //! - `types`     - mirrors of the shared TypeScript domain types
 //! - `events`    - event names and payloads
@@ -37,6 +37,7 @@ pub struct AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_shell::init())
         .manage(AppState {
             jobs: Arc::new(JobRegistry::new()),
             downloading: Arc::new(Mutex::new(HashSet::new())),

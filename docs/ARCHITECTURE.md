@@ -62,8 +62,9 @@ interface TranscriptionProvider {
 
 Implementations: `packages/ui/src/mock-provider.ts` (demo), `apps/desktop/src/provider.ts`
 (Tauri commands + events), `apps/mobile/src/provider.ts` (Capacitor plugin wrapper). Both native
-providers are wired into their app entry point. Engine inference remains an explicit unimplemented
-native gap — failures are reported as `ENGINE_NOT_CONFIGURED`, never faked.
+providers are wired into their app entry point. Desktop uses pinned `whisper-rs`; Android uses the
+pinned `whisper.cpp` submodule through JNI. Missing models/extractors/inference still fail with
+explicit codes (`MODEL_NOT_INSTALLED`, `EXTRACTION_FAILED`, `INFERENCE_FAILED`) instead of faking output.
 
 ### `apps/desktop` (Tauri)
 - Frontend: React + Vite + TS.

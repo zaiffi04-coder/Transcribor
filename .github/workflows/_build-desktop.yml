@@ -38,6 +38,9 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
 
+      - name: Rust unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
       - name: Verify release version
         shell: pwsh
         run: |
@@ -53,28 +56,39 @@ jobs:
             Write-Host "Not a version tag ($tag); skipping version guard."
           }
 
-      - name: Provision FFmpeg sidecar (optional)
+      - name: Provision pinned FFmpeg sidecars
         shell: pwsh
-        env:
-          FFMPEG_URL: ${{ vars.FFMPEG_URL }}
-          FFMPEG_SHA256: ${{ vars.FFMPEG_SHA256 }}
         run: |
-          if (-not $env:FFMPEG_URL) {
-            Write-Host "FFMPEG_URL is not set; skipping sidecar provisioning."
-            exit 0
-          }
-          if (-not $env:FFMPEG_SHA256) {
-            throw "FFMPEG_SHA256 must be set when FFMPEG_URL is set."
-          }
-          $binDir = "apps/desktop/src-tauri/binaries"
-          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-          $sidecar = Join-Path $binDir "ffmpeg-x86_64-pc-windows-msvc.exe"
-          Invoke-WebRequest -Uri $env:FFMPEG_URL -OutFile $sidecar
-          $actual = (Get-FileHash $sidecar -Algorithm SHA256).Hash.ToLowerInvariant()
-          $expected = $env:FFMPEG_SHA256.ToLowerInvariant()
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-07-31-14-10/ffmpeg-n7.1.5-12-g1fdbca85aa-win64-lgpl-7.1.zip'
+          $expected = 'b7c1c846dacca68ee4ebf5c390742c973b3d5d14a6d44b061f500d8e4ac74fc0'
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg-win64-lgpl-7.1.zip'
+          $extract = Join-Path $env:RUNNER_TEMP 'ffmpeg-win64-lgpl-7.1'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) {
             throw "FFmpeg SHA256 mismatch: expected $expected, got $actual"
           }
+          if (Test-Path -LiteralPath $extract) {
+            Remove-Item -LiteralPath $extract -Recurse -Force
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $extract
+          $ffmpeg = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          $ffprobe = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'ffprobe.exe' | Select-Object -First 1
+          if (-not $ffmpeg -or -not $ffprobe) {
+            throw 'Pinned FFmpeg archive did not contain ffmpeg.exe and ffprobe.exe'
+          }
+          $binDir = 'apps/desktop/src-tauri/binaries'
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          $triple = 'x86_64-pc-windows-msvc'
+          Copy-Item -LiteralPath $ffmpeg.FullName -Destination (Join-Path $binDir "ffmpeg-$triple.exe") -Force
+          Copy-Item -LiteralPath $ffprobe.FullName -Destination (Join-Path $binDir "ffprobe-$triple.exe") -Force
+          $license = Get-ChildItem -LiteralPath $extract -Recurse -Filter 'LICENSE.txt' | Select-Object -First 1
+          if (-not $license) {
+            throw 'Pinned FFmpeg archive did not contain LICENSE.txt'
+          }
+          Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $binDir 'FFmpeg-LICENSE.txt') -Force
+          Get-ChildItem -LiteralPath $binDir | Select-Object Name,Length
 
       - name: Build Tauri app
         run: npm run tauri:build -- --bundles nsis

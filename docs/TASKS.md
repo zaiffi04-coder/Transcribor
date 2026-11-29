@@ -37,14 +37,14 @@
 - [x] Scaffold real Tauri `apps/desktop/src-tauri` and Capacitor `apps/mobile/android` projects.
 - [x] Add `.nvmrc`, `package-lock.json`, and stable build scripts (`build`, `tauri:build`, `cap:sync`).
 - [x] Add `ci.yml` (tests, typecheck, web build, Playwright/axe and XIAS gates — no secrets, no native builds).
-- [x] Add reusable `_build-desktop.yml` (windows-latest, Rust cache, optional SHA256-checked FFmpeg sidecar, NSIS `.exe`).
+- [x] Add reusable `_build-desktop.yml` (windows-latest, Rust tests, pinned SHA256-checked FFmpeg sidecars, NSIS `.exe`).
 - [x] Add reusable `_build-android.yml` (ubuntu-latest, JDK 21, SDK 35/NDK/CMake, optional signed APK + AAB).
 - [x] Add `build.yml` manual dispatch producing downloadable artifacts only.
 - [x] Add `release.yml` on `v*` tags creating/reusing one draft Release with both artifacts.
 - [x] Add version guard: tag must match `tauri.conf.json`, Capacitor `package.json`, and Android `versionName`.
 - [x] Wire `apksigner verify --print-certs` for signed Android builds.
 - [x] Optional publish job with `release-approval` environment, gated by `PUBLISH_RELEASES=true`.
-- [ ] Add GitHub secrets/variables: Android keystore/alias/passwords, FFmpeg URL/hash, optional Windows signing/updater key.
+- [ ] Add GitHub secrets/variables: Android keystore/alias/passwords, optional Windows signing/updater key. FFmpeg is pinned in the workflow.
 - [x] Verify Android artifact signatures and package metadata in CI: `apksigner`, `aapt2`, `jarsigner` passed with the debug-key fallback (run `46229097720`).
 - [ ] Verify produced `.exe` and `.apk` on real machines/devices.
 
@@ -65,11 +65,12 @@
 - [x] Phased progress events with `detail`, `chunkIndex`, `chunkTotal`, `etaMs`.
 - [x] Cancellation flags, terminal-state guard, RAII temp-directory cleanup.
 - [x] Native file pick/save via `@tauri-apps/plugin-dialog`; no audio blobs through the bridge.
-- [x] Model storage, `.part` downloads, SHA-256 verification path, manual `.gguf` recognition.
+- [x] Model storage, `.part` downloads with cleanup, exact size + SHA-256 verification, unified `.bin` catalog.
 - [x] Wire `TauriTranscriptionProvider` into `apps/desktop/src/main.tsx`.
-- [ ] Pin a trusted whisper.cpp/whisper-rs revision and implement `WhisperEngine` inference.
-- [ ] Configure/pin an FFmpeg sidecar (LGPL build) so probe/extract work out of the box.
-- [ ] Pin real SHA-256 digests for the model catalog.
+- [x] Pin `whisper-rs 0.16.0` / `whisper-rs-sys 0.15.0` and implement `WhisperEngine`: 30 s windows,
+  1 s overlap, abort callback, real `etaMs`, partial events and Rust merge tests.
+- [x] Pin LGPL FFmpeg/ffprobe zip by SHA-256, bundle Tauri `externalBin` sidecars and license.
+- [x] Pin and locally verify SHA-256 digests/sizes for all three model catalog entries.
 - [x] Windows `.exe` build via CI (`build.yml` target `desktop`).
 - [ ] Windows `.exe` smoke test on a real machine.
 
@@ -81,10 +82,11 @@
 - [x] In-memory job registry with cancellation, phased progress, partials, and temp cleanup.
 - [x] Model metadata/install/delete under app-private `models/` (pinned source/digest required).
 - [x] Foreground service + notification channel for long jobs.
-- [x] JNI/CMake stub that reports `ENGINE_NOT_CONFIGURED` instead of faking output.
+- [x] JNI/CMake stub that reported `ENGINE_NOT_CONFIGURED` instead of faking output.
 - [x] Wire `CapacitorTranscriptionProvider` into `apps/mobile/src/main.tsx`.
-- [ ] Pin whisper.cpp and implement JNI inference with small quantized models.
-- [ ] Implement MediaCodec/MediaExtractor decoding to 16 kHz mono PCM16 WAV.
+- [x] Pin whisper.cpp `v1.9.6` submodule and implement JNI inference with small quantized models,
+  per-job cancellation, path-only input and absolute-time segment JSON.
+- [x] Implement MediaCodec/MediaExtractor decoding to 16 kHz mono PCM16 WAV with streamed writes.
 - [x] APK/AAB build via CI (`build.yml` target `android`; debug-key signed until release keystore secrets are set).
 - [ ] APK/AAB device smoke test.
 
@@ -95,4 +97,4 @@
 - [x] UI helper tests for edit/merge/split, timestamps, and error redaction.
 - [x] License audit / `THIRD_PARTY_NOTICES.md`.
 - [x] CI workflow and all five TypeScript packages/apps typecheck in a symlink-capable install.
-- [ ] Integration test with short sample audio (blocked until an engine is configured).
+- [ ] Integration test with short sample audio on real desktop/Android engines (fresh native build + device pass pending).

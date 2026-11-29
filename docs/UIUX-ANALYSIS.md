@@ -66,9 +66,9 @@ native `pickMedia()`/`saveExport()`, the expanded provider contract, and the com
 
 > **Implementation status (later pass):** findings **1–10** and **12–13** are addressed by the
 > `docs/DESIGN.md` refactor, expanded `TranscriptionProvider`, native adapters, and privacy-safe
-> JSON export. Finding **11** is addressed except for unsupported-codec detection (pending native
-> probe validation). Finding **14** (job history) remains open. Finding **15** is partially addressed
-> by UI helper unit tests; browser smoke/axe tests at 1440/1024/768/390 are still pending.
+> JSON export. Finding **11** is addressed by native probe/extraction validation. Finding **14**
+> (job history) remains open. Finding **15** is covered by UI helper unit tests and browser
+> smoke/axe tests at 1440/1024/768/390 in CI.
 
 ### Critical — blocks a credible MVP
 
@@ -147,9 +147,8 @@ These came from files outside the UI/core hot path, after reviewing all 33 track
     added for `packages/core/tests/fixtures/**` and `apps/**/tests/fixtures/**`.
 
 15. ~~**Native app directories are placeholder-only (high).**~~ **Resolved:** real Vite/Tauri/Capacitor
-    packages, `src-tauri/`, a generated `android/` platform, and adapter implementations (Rust commands
-    and Capacitor plugin/JNI stubs) are committed. Whisper inference and audio extraction are still
-    explicitly unconfigured, not faked.
+    packages, `src-tauri/`, a generated `android/` platform, and both native adapters are committed.
+    Desktop and Android now run pinned local Whisper engines; failures remain explicit instead of faked.
 
 16. ~~**Docs drift (medium).**~~ **Resolved:** `CONTRIBUTING.md`, `BUILDING.md`, and both app
     READMEs now match the actual root scripts and toolchain versions.

@@ -1,0 +1,4 @@
+[env]
+# whisper-rs-sys ships pregenerated FFI bindings. Using them avoids a libclang
+# dependency on Windows CI while keeping the pinned crate build reproducible.
+WHISPER_DONT_GENERATE_BINDINGS = "1"

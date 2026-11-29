@@ -1,27 +1,27 @@
 # Building
 
-This repository was bootstrapped in a constrained mobile environment. The shared packages, the
-refactored React workspace, both provider adapters, the Tauri Rust shell, and the Capacitor Android
-platform are present. Whisper inference and audio decoding are intentionally unconfigured native
-stubs; platform toolchains are also absent here. Use a full dev machine or GitHub Actions for
-platform builds.
+This repository was bootstrapped in a constrained mobile environment. The shared packages, React
+workspace, both provider adapters, Tauri Rust shell, Capacitor Android platform, and pinned local
+Whisper engines are present. This host has no Rust/NDK toolchains; use a full dev machine or GitHub
+Actions for platform builds.
 
 ## Prerequisites
 
 | Component | Desktop | Android | Notes |
 |---|---|---|---|
 | Node.js 22 | yes | yes | See root `.nvmrc` |
-| Rust stable + cargo | yes | no | Tauri backend |
+| Rust stable 1.88+ and cargo | yes | no | Tauri backend; `whisper-rs-sys 0.15` requires 1.88 |
 | Tauri CLI/prereqs | yes | no | Windows build deps |
 | JDK 21 | no | yes | Capacitor 7 / Gradle 8.11.1 |
 | Android SDK 35 + NDK/CMake | no | yes | APK/JNI build |
-| ffmpeg/ffprobe | optional | optional | Desktop extraction; Android uses MediaCodec first |
-| whisper.cpp / whisper-rs | pending | pending | Local inference |
+| whisper.cpp submodule | no | yes | `git submodule update --init --recursive` |
+| FFmpeg/ffprobe sidecars | CI-provisioned | optional | Windows probe/normalization; Android uses MediaCodec |
 
 ## Bootstrap
 
 ```bash
 cd Transcriptor
+git submodule update --init --recursive
 npm ci
 npm test
 npm run typecheck
@@ -36,16 +36,31 @@ npm run test:e2e
 
 ## Desktop
 
+The Windows workflow provisions pinned LGPL FFmpeg/ffprobe binaries into
+`apps/desktop/src-tauri/binaries/` and bundles them as Tauri sidecars. The same directory is ignored
+by git; do not commit the downloaded executables. For a local build, supply equivalent pinned
+binaries or use the env overrides below.
+
 ```bash
+# optional local overrides when not using bundled sidecars
+export TRANSCRIPTOR_FFMPEG=/path/to/ffmpeg.exe
+export TRANSCRIPTOR_FFPROBE=/path/to/ffprobe.exe
+
 npm run dev:desktop
 npm run tauri:build -- --bundles nsis
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
 Output: `apps/desktop/src-tauri/target/release/bundle/nsis/*.exe`.
 
+Desktop inference uses `whisper-rs =0.16.0` and `whisper-rs-sys =0.15.0` with pregenerated bindings
+(`.cargo/config.toml`). The engine reads only 16 kHz mono PCM16 WAV, splits it into 30 s windows with
+1 s overlap, emits partial events after each window, and checks an abort flag inside Whisper.
+
 ## Android
 
 ```bash
+git submodule update --init --recursive third_party/whisper.cpp
 npm run build:mobile
 npm run cap:sync
 cd apps/mobile/android
@@ -56,8 +71,19 @@ chmod +x ./gradlew
 Outputs: `apps/mobile/android/app/build/outputs/apk/release/*.apk` and
 `apps/mobile/android/app/build/outputs/bundle/release/*.aab`.
 
+The JNI library builds `third_party/whisper.cpp` at pinned commit
+`96ec4d9823e9d0211944172da35f9f29134af990`. Audio is decoded with MediaExtractor/MediaCodec into a
+temporary 16 kHz mono PCM16 WAV; no audio bytes cross the Capacitor bridge.
+
 When `ANDROID_KEYSTORE_*` secrets are not supplied, Gradle signs these outputs with the default
 debug key so the APK is installable. That fallback is not valid for Play Store upload.
+
+## Models
+
+Model ids are unified across desktop and Android: `tiny.en-q5_1`, `base-q5_1`, `small-q5_1`. Files are
+stored as `<id>.bin` in the app-private model directory and downloaded from the pinned HTTPS revision
+`5359861c739e955e79d9a303bcbc70fb988958b1` only after exact byte-size and SHA-256 verification.
+Digests and sizes are in `THIRD_PARTY_NOTICES.md`.
 
 ## Browser and accessibility verification
 
@@ -76,10 +102,6 @@ The generated harness is ignored by git. Reports and traces are written to `play
 `test-results/` on failure. CI run `46228973715` passed all unit tests, typechecks, web builds,
 Playwright/axe tests and XIAS design gates.
 
-The XIAS `accuracy_report.mjs` audits the kit's own example sites and component harnesses, not
-Transcriptor, so it is deliberately not a CI gate. Only the gates that can point at our harness are
-used here.
-
 ## GitHub Actions
 
 - `ci.yml` — tests, typecheck, web builds, and browser/axe/responsive checks on every PR/push.
@@ -96,4 +118,4 @@ See [CI-PLAN.md](CI-PLAN.md) for the full workflow contract, required secrets, a
 - java: present (21)
 - rust/cargo: missing
 - android SDK/NDK: missing
-- ffmpeg: missing
+- ffmpeg: downloadable in CI, not installed locally
