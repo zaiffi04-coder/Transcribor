@@ -61,6 +61,7 @@ tmp/
 
 # Browser/accessibility verification artifacts
 e2e/harness.html
+e2e/harness.js
 test-results/
 playwright-report/
 .ds-receipts/
