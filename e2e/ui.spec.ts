@@ -14,6 +14,10 @@ const viewports = [
 ];
 
 async function openApp(page: Page, viewport = viewports[0]) {
+  page.on('pageerror', (error) => console.error(`PAGE ERROR: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') console.error(`CONSOLE ERROR: ${message.text()}`);
+  });
   await page.setViewportSize({ width: viewport.width, height: viewport.height });
   await page.goto(harnessUrl);
   await expect(page.getByRole('heading', { name: 'Transcriptor', level: 1 })).toBeVisible();
