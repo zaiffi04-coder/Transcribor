@@ -76,7 +76,7 @@ public class TranscriptionPlugin extends Plugin {
     /** Native inference consumes 16 kHz mono PCM16 WAV only. */
     private static final String AUDIO_CONTRACT = "16kHz mono PCM16 WAV";
     private static final long CHUNK_MS = 30_000L;
-    private static final int OVERLAP_MS = 1_000L;
+    private static final int OVERLAP_MS = 1_000;
 
     private static final String ERR_ENGINE = "ENGINE_NOT_CONFIGURED";
     private static final String ERR_EXTRACTION = "EXTRACTION_NOT_CONFIGURED";
@@ -590,7 +590,9 @@ public class TranscriptionPlugin extends Plugin {
 
             emitStatus(job, "merging", "Merging chunk segments");
             emitProgress(job, 92, "Merging", -1, -1, -1);
-            job.segments = mergeSegments(job.segments);
+            List<SegmentData> merged = mergeSegments(job.segments);
+            job.segments.clear();
+            job.segments.addAll(merged);
             job.transcript = buildTranscript(job);
             emitPartial(job);
             emitResult(job);
