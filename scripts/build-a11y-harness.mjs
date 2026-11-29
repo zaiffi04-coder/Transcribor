@@ -22,17 +22,29 @@ for (const [tag] of styleTags) {
   html = html.replace(tag, `<style>${css.replace(/<\/style/gi, '<\\/style')}</style>`);
 }
 
+// Vite emits one deferred ESM chunk. It has no imports after bundling, so it can
+// be inlined as a classic script at the end of <body>. This keeps the harness
+// working from file:// for both Playwright and the XIAS render gates.
 const scriptTags = [
   ...html.matchAll(/<script\b[^>]*type=["']module["'][^>]*src=["']([^"']+)["'][^>]*>\s*<\/script>/gi),
 ];
+const scripts = [];
 for (const [tag, src] of scriptTags) {
-  const js = readFileSync(resolve(distDir, src), 'utf8');
-  html = html.replace(tag, `<script type="module">${js.replace(/<\/script/gi, '<\\/script')}</script>`);
+  scripts.push(readFileSync(resolve(distDir, src), 'utf8'));
+  html = html.replace(tag, '');
 }
 
-if (!/<script type="module">/.test(html)) {
+if (scripts.length === 0) {
   throw new Error('Could not inline the built application script into the harness.');
 }
+if (/^\s*(import|export)\b/m.test(scripts.join('\n'))) {
+  throw new Error('The built bundle still has module imports; a classic inline script will not run.');
+}
+
+const inlined = scripts
+  .map((js) => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`)
+  .join('\n');
+html = html.replace('</body>', `${inlined}\n  </body>`);
 
 mkdirSync(dirname(output), { recursive: true });
 writeFileSync(output, html);
