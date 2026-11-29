@@ -48,12 +48,3 @@ jobs:
 
       - name: XIAS objective design gates
         run: npm run test:design-gates
-
-      - name: Fetch XIAS kit for accuracy report
-        run: git clone --depth 1 --branch v3.1.1 https://github.com/plugin87/ux-ui-agent-skills.git "$RUNNER_TEMP/ux-ui-agent-skills"
-
-      - name: XIAS accuracy report
-        working-directory: ${{ runner.temp }}/ux-ui-agent-skills
-        run: |
-          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
-          DS_REQUIRE_BROWSER=1 node scripts/accuracy_report.mjs --jobs 4

@@ -57,8 +57,9 @@ and a release build use the same steps. `build.yml` also accepts a `target` inpu
 - `npm run build` (core + both web bundles).
 - `npx playwright install chromium`, then `npm run test:e2e` for responsive, axe, keyboard, focus-trap
   and dark-theme checks against a self-contained harness.
-- `npm run test:design-gates` with `DS_REQUIRE_BROWSER=1` for the pinned XIAS render gates, plus the
-  kit's `accuracy_report.mjs` from a pinned source checkout.
+- `npm run test:design-gates` with `DS_REQUIRE_BROWSER=1` for the pinned XIAS render gates against
+  the app harness. The kit's `accuracy_report.mjs` audits the kit's own examples, not this app, so it
+  is not part of our gate.
 - No Rust/Gradle here.
 
 ### `_build-desktop.yml`

@@ -69,8 +69,8 @@ motion. Browser previews use `MockTranscriptionProvider`; native bundles still u
 `npm run test:design-gates` runs the pinned XIAS objective gates against the same harness: light and
 dark states, axe, responsive overflow from 280px, mobile-first base layout, focus trap, keyboard,
 reduced motion, slop tells, native-select lint, and emoji/banned-dash lint. Every render gate is run
-with `DS_REQUIRE_BROWSER=1`, so a missing browser fails instead of silently passing. CI also runs the
-kit's `accuracy_report.mjs` from a pinned source checkout.
+with `DS_REQUIRE_BROWSER=1`, so a missing browser fails instead of silently passing. The kit's
+`accuracy_report.mjs` audits the kit's own examples, not this app, so it is not part of our gate.
 
 The generated harness is ignored by git. Reports and traces are written to `playwright-report/` and
 `test-results/` on failure.
