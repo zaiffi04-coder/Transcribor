@@ -102,6 +102,44 @@ jobs:
       - name: Build Tauri app
         run: npm run tauri:build -- --bundles nsis
 
+      - name: Verify bundled FFmpeg sidecars and license
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem -LiteralPath 'apps/desktop/src-tauri/target/release/bundle/nsis' -Filter '*.exe' | Select-Object -First 1
+          if (-not $installer) {
+            throw 'NSIS installer not found'
+          }
+          $sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
+          if (-not $sevenZip) {
+            $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          }
+          if (-not (Test-Path -LiteralPath $sevenZip)) {
+            throw '7-Zip executable not found'
+          }
+          $extract = Join-Path $env:RUNNER_TEMP 'installer-verify'
+          if (Test-Path -LiteralPath $extract) {
+            Remove-Item -LiteralPath $extract -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $extract | Out-Null
+          & $sevenZip x -y -o"$extract" $installer.FullName | Out-Null
+          $expected = @{
+            'ffmpeg-x86_64-pc-windows-msvc.exe' = '3e79ae0855dce679f3911069df641e9da7dc82aec76807205607338218cd956f'
+            'ffprobe-x86_64-pc-windows-msvc.exe' = 'ee8e8a69735563cce488d35f719d0b6e41f22ea8f8fd01271583ea5afe154f58'
+            'FFmpeg-LICENSE.txt' = 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'
+          }
+          foreach ($name in $expected.Keys) {
+            $file = Get-ChildItem -LiteralPath $extract -Recurse -Filter $name | Select-Object -First 1
+            if (-not $file) {
+              throw "Installer is missing $name"
+            }
+            $actual = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected[$name]) {
+              throw "Hash mismatch for ${name}: expected $($expected[$name]), got $actual"
+            }
+            Write-Host "Verified $name"
+          }
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
