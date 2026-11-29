@@ -1,5 +1,6 @@
 name: Build artifacts
 
+# Manual artifact build. Uploads are artifacts only, never a published release.
 on:
   workflow_dispatch:
 
