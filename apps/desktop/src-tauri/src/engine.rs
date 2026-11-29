@@ -320,7 +320,9 @@ mod tests {
             ChunkTimeline {
                 chunk_start_ms: 0,
                 overlap_ms: 1000,
-                segments: vec![segment(0, 4000, "Hello world")],
+                // The repeated phrase lives in the 29-30 s overlap region of
+                // the first window and at the start of the second window.
+                segments: vec![segment(29_000, 30_000, "Hello world")],
             },
             ChunkTimeline {
                 chunk_start_ms: 29_000,
