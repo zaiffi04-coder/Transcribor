@@ -1,0 +1,26 @@
+name: Build artifacts
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop
+    permissions:
+      contents: write
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      upload_to_release: false
+    secrets: inherit
+
+  android:
+    name: Android
+    permissions:
+      contents: write
+    uses: ./.github/workflows/_build-android.yml
+    with:
+      upload_to_release: false
+    secrets: inherit

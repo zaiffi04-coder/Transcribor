@@ -1,0 +1,8 @@
+/* App-specific styles only. Safe-area insets are handled by the shared design
+   system in packages/ui/src/styles.css. */
+html,
+body,
+#root {
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+}

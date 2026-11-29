@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate tag
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tags must look like v0.1.0 (got: $GITHUB_REF_NAME)" >&2
+            exit 1
+          fi
+
+      - name: Create or reuse draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; reusing it."
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --draft \
+              --title "Transcriptor $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
+
+  desktop:
+    name: Desktop
+    needs: prepare
+    permissions:
+      contents: write
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      upload_to_release: true
+    secrets: inherit
+
+  android:
+    name: Android
+    needs: prepare
+    permissions:
+      contents: write
+    uses: ./.github/workflows/_build-android.yml
+    with:
+      upload_to_release: true
+    secrets: inherit
+
+  publish:
+    name: Publish draft release
+    if: ${{ vars.PUBLISH_RELEASES == 'true' }}
+    needs:
+      - desktop
+      - android
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    environment: release-approval
+    steps:
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

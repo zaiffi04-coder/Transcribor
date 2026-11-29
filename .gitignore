@@ -1,0 +1,64 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Node
+node_modules/
+dist/
+build/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Local credentials — never commit
+/gh.txt
+/Gh.txt
+/gh_token.txt
+*.token
+
+# Tauri / Rust
+apps/desktop/src-tauri/target/
+**/target/
+
+# Android / Capacitor
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
+apps/mobile/android/**/build/
+apps/mobile/android/.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Models / media / generated
+models/
+*.gguf
+*.bin
+*.onnx
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.srt
+*.vtt
+tmp/
+.cache/
+
+# Test fixtures are deliberately committable for golden-file tests.
+!packages/core/tests/fixtures/**
+!apps/**/tests/fixtures/**
+
+# Python
+__pycache__/
+*.pyc

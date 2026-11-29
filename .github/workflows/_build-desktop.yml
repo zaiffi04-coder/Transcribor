@@ -1,0 +1,100 @@
+name: Build desktop (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      upload_to_release:
+        description: Upload the built installers to the current draft GitHub release
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    name: Windows .exe
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Verify release version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -match '^v\d+\.\d+\.\d+$') {
+            $expected = $tag.Substring(1)
+            $tauri = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            $pkg = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+            if ($expected -ne $tauri -or $expected -ne $pkg) {
+              throw "Tag $tag does not match versions: tauri=$tauri package=$pkg"
+            }
+          } else {
+            Write-Host "Not a version tag ($tag); skipping version guard."
+          }
+
+      - name: Provision FFmpeg sidecar (optional)
+        shell: pwsh
+        env:
+          FFMPEG_URL: ${{ vars.FFMPEG_URL }}
+          FFMPEG_SHA256: ${{ vars.FFMPEG_SHA256 }}
+        run: |
+          if (-not $env:FFMPEG_URL) {
+            Write-Host "FFMPEG_URL is not set; skipping sidecar provisioning."
+            exit 0
+          }
+          if (-not $env:FFMPEG_SHA256) {
+            throw "FFMPEG_SHA256 must be set when FFMPEG_URL is set."
+          }
+          $binDir = "apps/desktop/src-tauri/binaries"
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          $sidecar = Join-Path $binDir "ffmpeg-x86_64-pc-windows-msvc.exe"
+          Invoke-WebRequest -Uri $env:FFMPEG_URL -OutFile $sidecar
+          $actual = (Get-FileHash $sidecar -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = $env:FFMPEG_SHA256.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "FFmpeg SHA256 mismatch: expected $expected, got $actual"
+          }
+
+      - name: Build Tauri app
+        run: npm run tauri:build -- --bundles nsis
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcriptor-windows-x86_64
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+
+      - name: Upload installers to draft release
+        if: ${{ inputs.upload_to_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/msi/*.msi
