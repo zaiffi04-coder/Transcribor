@@ -1,8 +1,11 @@
 # CI / Release Plan (GitHub Actions)
 
-Status: **workflows, app scaffolds, and native adapters are present; the Whisper engine is still
-unconfigured**. The repository has no GitHub remote yet, so Actions cannot run. The workflows below
-build both shells end-to-end; engine/pinning work is tracked separately in `docs/TASKS.md`.
+Status: **workflows and native adapters are present and verified in GitHub Actions; the Whisper engine
+is still unconfigured**. The repository is pushed to `zaiffi04-coder/Transcribor` on `master`. CI run
+`46228973715` is green for unit tests, typecheck, web builds, Playwright/axe and XIAS design gates.
+Android build run `46229097720` produced an installable debug-key signed APK/AAB and passed
+`apksigner`, `aapt2` and `jarsigner` verification. The workflows below build both shells end-to-end;
+engine/pinning work is tracked separately in `docs/TASKS.md`.
 
 ## 1. Target outcomes
 

@@ -24,7 +24,7 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] Write plan/rules/architecture/tasks.
 - [x] Create repository structure.
 
-### M1 - Shared domain & UI shell (implementation complete; browser verification pending)
+### M1 - Shared domain & UI shell (implementation and browser verification complete)
 - [x] Define transcription contract (`TranscriptionProvider` interface).
 - [x] Implement shared types: media file, model, job, segment, word, export formats.
 - [x] Implement TXT/SRT/VTT/JSON exporters in shared core.
@@ -35,7 +35,7 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] Add native file picking/model install to the provider contract and UI (remove `File.path` fallback).
 - [x] Implement accessible phased progress, partial results, correct cancel/error/empty states.
 - [x] Add language selector and native export destination flow.
-- [ ] Add UI smoke + accessibility tests at 1440/1024/768/390 (browser/axe pass still pending).
+- [x] Add UI smoke + accessibility tests at 1440/1024/768/390 (Playwright, axe-core and XIAS gates pass in CI).
 
 ### M2 - Desktop MVP (Tauri)
 - [x] Initialize Tauri v2 app shell with React+Vite+TS.
@@ -55,7 +55,7 @@ Build a professional, free, local, no-API transcriptor with:
 - [ ] Native Android: run pinned whisper.cpp via JNI/NDK (small quantized models); stub currently reports `ENGINE_NOT_CONFIGURED`.
 - [x] SAF/file picking (no `File.path` assumption), foreground service + notification for long jobs.
 - [x] Cancellation + temporary-file cleanup and structured errors.
-- [x] Package APK/AAB via CI (`build.yml` target `android` or `both`; unsigned until keystore secrets are set).
+- [x] Package APK/AAB via CI (`build.yml` target `android` or `both`; debug-key signed until release keystore secrets are set).
 - [ ] Smoke-test APK/AAB on a real device.
 
 ### M4 - Quality & productization
@@ -63,8 +63,8 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] Cancellation with guard/acknowledgement and temp cleanup (resume/checkpointing still pending).
 - [x] Language selection/auto-detect.
 - [x] Basic transcript editor (fix text, search, copy, merge/split segments).
-- [ ] Tests: 16 unit tests pass; integration (sample audio) and browser UI smoke/axe still pending.
-- [x] CI checks: tests, typecheck, web build (see `docs/CI-PLAN.md`).
+- [x] Tests: 16 unit tests pass; browser UI smoke, axe and XIAS gates pass in CI; sample-audio integration still pending.
+- [x] CI checks: tests, typecheck, web build, browser/axe and XIAS design gates (see `docs/CI-PLAN.md`).
 - [x] GitHub Actions: `ci.yml`, reusable desktop/Android builds, manual build and tag-triggered draft release.
 - [ ] CI secrets/variables: Android signing keystore, optional FFmpeg sidecar URL/hash, optional Windows signing/updater key.
 - [x] Select MIT license; GitHub remote configured and `master` pushed.

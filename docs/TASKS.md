@@ -19,13 +19,14 @@
 - [x] Add language selector (auto + manual) and remove hardcoded `'auto'`.
 - [x] Remove `mediaPath` from default JSON export (privacy).
 - [x] Add UI helper tests (6 tests: edit/merge/split, timestamp, error redaction).
-- [ ] Add UI smoke/accessibility tests at 1440/1024/768/390 (browser + axe-core).
+- [x] Add UI smoke/accessibility tests at 1440/1024/768/390 (browser + axe-core).
 
 ## UI/UX quality gates
 
-- [ ] Validate semantic color tokens for WCAG AA contrast (4.5:1 text, 3:1 UI).
-- [ ] Keyboard pass in a browser: pick file, start, cancel, export, dismiss error.
-- [ ] Mobile pass in a browser/device: safe areas, no hover-only actions, no horizontal scroll.
+- [x] Validate semantic color tokens for WCAG AA contrast (4.5:1 text, 3:1 UI) with XIAS gates.
+- [x] Keyboard pass in a browser: listbox, modal focus trap, start/cancel/export mock job, dismiss error.
+- [x] Browser mobile pass: 280px to 1440px, no horizontal scroll, no hover-only actions.
+- [ ] Device pass: safe areas and real touch behavior on Android.
 - [x] Implement the visual direction from the installed skills (Quiet Signal, no slop patterns).
 - [ ] Golden-file/visual regression fixtures for primary and error states.
 
@@ -35,7 +36,7 @@
 - [ ] Configure branch protection.
 - [x] Scaffold real Tauri `apps/desktop/src-tauri` and Capacitor `apps/mobile/android` projects.
 - [x] Add `.nvmrc`, `package-lock.json`, and stable build scripts (`build`, `tauri:build`, `cap:sync`).
-- [x] Add `ci.yml` (tests, typecheck, web build — no secrets, no native builds).
+- [x] Add `ci.yml` (tests, typecheck, web build, Playwright/axe and XIAS gates — no secrets, no native builds).
 - [x] Add reusable `_build-desktop.yml` (windows-latest, Rust cache, optional SHA256-checked FFmpeg sidecar, NSIS `.exe`).
 - [x] Add reusable `_build-android.yml` (ubuntu-latest, JDK 21, SDK 35/NDK/CMake, optional signed APK + AAB).
 - [x] Add `build.yml` manual dispatch producing downloadable artifacts only.
@@ -44,6 +45,7 @@
 - [x] Wire `apksigner verify --print-certs` for signed Android builds.
 - [x] Optional publish job with `release-approval` environment, gated by `PUBLISH_RELEASES=true`.
 - [ ] Add GitHub secrets/variables: Android keystore/alias/passwords, FFmpeg URL/hash, optional Windows signing/updater key.
+- [x] Verify Android artifact signatures and package metadata in CI: `apksigner`, `aapt2`, `jarsigner` passed with the debug-key fallback (run `46229097720`).
 - [ ] Verify produced `.exe` and `.apk` on real machines/devices.
 
 ## Repo hygiene / blockers (full-repo sweep)
@@ -83,7 +85,7 @@
 - [x] Wire `CapacitorTranscriptionProvider` into `apps/mobile/src/main.tsx`.
 - [ ] Pin whisper.cpp and implement JNI inference with small quantized models.
 - [ ] Implement MediaCodec/MediaExtractor decoding to 16 kHz mono PCM16 WAV.
-- [x] APK/AAB build via CI (`build.yml` target `android`; unsigned until keystore secrets are set).
+- [x] APK/AAB build via CI (`build.yml` target `android`; debug-key signed until release keystore secrets are set).
 - [ ] APK/AAB device smoke test.
 
 ## Quality

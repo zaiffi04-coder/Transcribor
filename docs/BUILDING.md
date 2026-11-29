@@ -61,8 +61,8 @@ debug key so the APK is installable. That fallback is not valid for Play Store u
 
 ## Browser and accessibility verification
 
-`npm run test:e2e` builds the desktop web bundle, inlines it into `e2e/harness.html`, and runs
-Playwright with axe-core. It checks 1440, 1024, 768 and 390 pixel viewports, dark theme, keyboard
+`npm run test:e2e` builds the desktop web bundle, writes a self-contained `e2e/harness.html` plus
+`e2e/harness.js`, and runs Playwright with axe-core. It checks 1440, 1024, 768 and 390 pixel viewports, dark theme, keyboard
 operation, the language listbox, the model-manager focus trap, a keyboard-only mock job and reduced
 motion. Browser previews use `MockTranscriptionProvider`; native bundles still use their adapters.
 
@@ -73,7 +73,12 @@ with `DS_REQUIRE_BROWSER=1`, so a missing browser fails instead of silently pass
 `accuracy_report.mjs` audits the kit's own examples, not this app, so it is not part of our gate.
 
 The generated harness is ignored by git. Reports and traces are written to `playwright-report/` and
-`test-results/` on failure.
+`test-results/` on failure. CI run `46228973715` passed all unit tests, typechecks, web builds,
+Playwright/axe tests and XIAS design gates.
+
+The XIAS `accuracy_report.mjs` audits the kit's own example sites and component harnesses, not
+Transcriptor, so it is deliberately not a CI gate. Only the gates that can point at our harness are
+used here.
 
 ## GitHub Actions
 
