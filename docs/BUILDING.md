@@ -26,6 +26,8 @@ npm ci
 npm test
 npm run typecheck
 npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
 > Note: on some Android/FUSE filesystems `npm install` cannot create workspace symlinks. If that
@@ -54,9 +56,28 @@ chmod +x ./gradlew
 Outputs: `apps/mobile/android/app/build/outputs/apk/release/*.apk` and
 `apps/mobile/android/app/build/outputs/bundle/release/*.aab`.
 
+When `ANDROID_KEYSTORE_*` secrets are not supplied, Gradle signs these outputs with the default
+debug key so the APK is installable. That fallback is not valid for Play Store upload.
+
+## Browser and accessibility verification
+
+`npm run test:e2e` builds the desktop web bundle, inlines it into `e2e/harness.html`, and runs
+Playwright with axe-core. It checks 1440, 1024, 768 and 390 pixel viewports, dark theme, keyboard
+operation, the language listbox, the model-manager focus trap, a keyboard-only mock job and reduced
+motion. Browser previews use `MockTranscriptionProvider`; native bundles still use their adapters.
+
+`npm run test:design-gates` runs the pinned XIAS objective gates against the same harness: light and
+dark states, axe, responsive overflow from 280px, mobile-first base layout, focus trap, keyboard,
+reduced motion, slop tells, native-select lint, and emoji/banned-dash lint. Every render gate is run
+with `DS_REQUIRE_BROWSER=1`, so a missing browser fails instead of silently passing. CI also runs the
+kit's `accuracy_report.mjs` from a pinned source checkout.
+
+The generated harness is ignored by git. Reports and traces are written to `playwright-report/` and
+`test-results/` on failure.
+
 ## GitHub Actions
 
-- `ci.yml` — tests, typecheck, and web builds on every PR/push.
+- `ci.yml` — tests, typecheck, web builds, and browser/axe/responsive checks on every PR/push.
 - `build.yml` — manual dispatch; uploads `.exe` and `.apk`/`.aab` as artifacts.
 - `release.yml` — tag `v*`; creates/reuses a draft release and uploads both artifacts.
 

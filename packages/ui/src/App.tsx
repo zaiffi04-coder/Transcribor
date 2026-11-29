@@ -21,7 +21,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null;
   if (!element) return false;
   const tag = element.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || element.isContentEditable;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || element.isContentEditable;
 }
 
 export function App({ provider: injected }: AppProps) {

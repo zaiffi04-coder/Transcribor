@@ -43,12 +43,22 @@ android {
         release {
             if (releaseSigningReady) {
                 signingConfig signingConfigs.release
+            } else {
+                // CI fallback: an installable artifact signed with the standard debug key.
+                // This is not a release key and cannot be uploaded to the Play Store.
+                signingConfig signingConfigs.debug
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
 }
+
+logger.lifecycle(
+    releaseSigningReady
+        ? "Android signing: configured release keystore"
+        : "Android signing: default debug keystore (installable CI artifact)"
+)
 
 repositories {
     flatDir{

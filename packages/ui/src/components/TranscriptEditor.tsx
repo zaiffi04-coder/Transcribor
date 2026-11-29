@@ -116,7 +116,7 @@ export function TranscriptEditor({
               data-match={matches.has(segment.id)}
             >
               <span className="ts-timestamp">
-                {formatTimestamp(segment.startMs)}–{formatTimestamp(segment.endMs)}
+                {formatTimestamp(segment.startMs)} to {formatTimestamp(segment.endMs)}
               </span>
               {editing && transcript ? (
                 <textarea

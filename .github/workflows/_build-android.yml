@@ -88,13 +88,14 @@ jobs:
       - name: Sync Capacitor Android project
         run: npm run cap:sync
 
-      - name: Restore Android signing keystore
+      - name: Configure Android signing
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "ANDROID_KEYSTORE_BASE64 is not set; building unsigned artifacts."
+            echo "ANDROID_KEYSTORE_BASE64 is not set; Gradle will use the default debug key."
+            echo "The APK/AAB will be installable but cannot be uploaded to the Play Store."
             exit 0
           fi
           mkdir -p apps/mobile/android/app
@@ -114,18 +115,16 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Verify APK signature
+      - name: Verify APK signature and package metadata
         shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "Unsigned build; skipping apksigner verification."
-            exit 0
-          fi
+          set -euo pipefail
           apk="$(find apps/mobile/android/app/build/outputs/apk/release -name '*.apk' | head -1)"
+          aab="$(find apps/mobile/android/app/build/outputs/bundle/release -name '*.aab' | head -1)"
           sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          "$sdk/build-tools/35.0.0/apksigner" verify --print-certs "$apk"
+          "$sdk/build-tools/35.0.0/apksigner" verify --print-certs --verbose "$apk"
+          "$sdk/build-tools/35.0.0/aapt2" dump badging "$apk" | head -20
+          jarsigner -verify "$aab"
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4

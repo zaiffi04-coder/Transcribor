@@ -69,3 +69,7 @@ export const CheckIcon = (props: IconProps) => (
 export const AlertIcon = (props: IconProps) => (
   <Icon {...props}><path d="M12 3 2 21h20z" /><path d="M12 9v5" /><path d="M12 17.5v.5" /></Icon>
 );
+
+export const ChevronDownIcon = (props: IconProps) => (
+  <Icon {...props}><path d="m6 9 6 6 6-6" /></Icon>
+);

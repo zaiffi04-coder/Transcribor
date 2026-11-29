@@ -19,10 +19,20 @@
     "test": "npm run test:core && npm run test:ui",
     "test:core": "npm run test -w @transcriptor/core",
     "test:ui": "npm run test -w @transcriptor/ui",
+    "test:e2e": "npm run build:a11y-harness && playwright test",
+    "test:design-gates": "npm run build:a11y-harness && node scripts/run-design-gates.mjs",
+    "test:all": "npm run test && npm run typecheck && npm run test:e2e && npm run test:design-gates",
+    "build:a11y-harness": "npm run build:desktop && node scripts/build-a11y-harness.mjs",
     "lint": "echo 'lint not configured yet'",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
+    "playwright": "^1.65.1",
+    "ux-ui-agent-skills": "3.1.1"
   }
 }

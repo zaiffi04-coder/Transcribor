@@ -8,9 +8,9 @@ build both shells end-to-end; engine/pinning work is tracked separately in `docs
 
 | Target | Runner | Trigger | Output |
 |---|---|---|---|
-| Continuous checks | `ubuntu-latest` | pull request + push to any branch | typecheck, tests, web build |
+| Continuous checks | `ubuntu-latest` | pull request + push to any branch | typecheck, unit tests, web build, browser/axe and XIAS design gates |
 | Windows desktop | `windows-latest` | manual dispatch or `v*` tag | unsigned (later signed) NSIS `.exe`, optional `.msi` |
-| Android mobile | `ubuntu-latest` | manual dispatch or `v*` tag | signed release `.apk` + `.aab` |
+| Android mobile | `ubuntu-latest` | manual dispatch or `v*` tag | release-key signed `.apk` + `.aab`, or debug-key signed fallback when secrets are absent |
 | Release | orchestration | push tag `v*` | draft GitHub Release containing both artifacts |
 
 No Whisper model weights are downloaded in CI. Models stay a runtime, user-initiated, checksum-verified
@@ -52,10 +52,14 @@ and a release build use the same steps. `build.yml` also accepts a `target` inpu
 - `actions/checkout@v4`.
 - `actions/setup-node@v4` with `node-version-file: .nvmrc`, `cache: npm`.
 - `npm ci`.
-- `npm run test:core`.
+- `npm test` (core and UI helpers).
 - `npm run typecheck` (all workspaces).
 - `npm run build` (core + both web bundles).
-- No Rust/Gradle here — keep it fast.
+- `npx playwright install chromium`, then `npm run test:e2e` for responsive, axe, keyboard, focus-trap
+  and dark-theme checks against a self-contained harness.
+- `npm run test:design-gates` with `DS_REQUIRE_BROWSER=1` for the pinned XIAS render gates, plus the
+  kit's `accuracy_report.mjs` from a pinned source checkout.
+- No Rust/Gradle here.
 
 ### `_build-desktop.yml`
 
@@ -85,10 +89,12 @@ Runs on `ubuntu-latest`:
 4. `npm run build:mobile` producing `dist/`.
 5. `npm run cap:sync` (Capacitor v7) to regenerate native plugin config and copy web assets.
 6. Restore keystore from `ANDROID_KEYSTORE_BASE64` into `apps/mobile/android/app/release.jks`
-   when the secret exists; otherwise the build produces an unsigned APK.
+   when the secret exists; otherwise Gradle signs the release outputs with the standard debug key
+   so the APK is installable. The debug-key AAB is not valid for Play Store upload.
 7. `./gradlew assembleRelease bundleRelease --no-daemon` with signing values from environment.
    `app/build.gradle` only applies `signingConfigs.release` when all four signing env vars are set.
-8. Verify signature with `apksigner verify --print-certs` when a keystore was supplied.
+8. Verify signature with `apksigner verify --print-certs --verbose`, inspect package metadata with
+   `aapt2 dump badging`, and verify the AAB archive with `jarsigner -verify`.
 9. Upload artifact `transcriptor-android` containing `*.apk` and `*.aab`.
 10. Release mode: upload both files to the same draft release using
     `softprops/action-gh-release@v2` with `tag_name: ${{ github.ref_name }}`.
@@ -133,8 +139,8 @@ Repository variables (not secrets):
 | `FFMPEG_SHA256` | Windows | Required when `FFMPEG_URL` is set |
 | `PUBLISH_RELEASES` | Release | Set to `true` to enable the approval-gated publish job; drafts remain the default |
 
-Start with **unsigned Windows builds** and **signed Android releases** (unsigned APK fallback when
-keystore secrets are absent). Windows SmartScreen warnings are expected until signing/reputation is
+Start with **unsigned Windows builds** and **signed Android releases** (installable debug-key fallback
+when keystore secrets are absent). Windows SmartScreen warnings are expected until signing/reputation is
 established.
 
 ## 7. Implementation order

@@ -59,6 +59,12 @@ tmp/
 !packages/core/tests/fixtures/**
 !apps/**/tests/fixtures/**
 
+# Browser/accessibility verification artifacts
+e2e/harness.html
+test-results/
+playwright-report/
+.ds-receipts/
+
 # Python
 __pycache__/
 *.pyc

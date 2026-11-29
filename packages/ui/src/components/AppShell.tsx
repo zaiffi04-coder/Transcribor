@@ -16,7 +16,12 @@ export function AppShell({ children, onOpenModelManager, canManageModels, status
           <span className="ts-local-badge">Local only</span>
         </div>
         {canManageModels && onOpenModelManager ? (
-          <button type="button" className="ts-button" onClick={onOpenModelManager}>
+          <button
+            id="ts-model-manager-button"
+            type="button"
+            className="ts-button"
+            onClick={onOpenModelManager}
+          >
             Model manager
           </button>
         ) : null}

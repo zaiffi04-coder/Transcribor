@@ -17,6 +17,7 @@ jobs:
   checks:
     name: Typecheck, test, web build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -38,3 +39,21 @@ jobs:
 
       - name: Build web bundles
         run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
+
+      - name: Browser and accessibility tests
+        run: npm run test:e2e
+
+      - name: XIAS objective design gates
+        run: npm run test:design-gates
+
+      - name: Fetch XIAS kit for accuracy report
+        run: git clone --depth 1 --branch v3.1.1 https://github.com/plugin87/ux-ui-agent-skills.git "$RUNNER_TEMP/ux-ui-agent-skills"
+
+      - name: XIAS accuracy report
+        working-directory: ${{ runner.temp }}/ux-ui-agent-skills
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" node_modules
+          DS_REQUIRE_BROWSER=1 node scripts/accuracy_report.mjs --jobs 4
