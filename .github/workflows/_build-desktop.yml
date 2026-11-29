@@ -123,21 +123,24 @@ jobs:
           }
           New-Item -ItemType Directory -Path $extract | Out-Null
           & $sevenZip x -y -o"$extract" $installer.FullName | Out-Null
-          $expected = @{
-            'ffmpeg-x86_64-pc-windows-msvc.exe' = '3e79ae0855dce679f3911069df641e9da7dc82aec76807205607338218cd956f'
-            'ffprobe-x86_64-pc-windows-msvc.exe' = 'ee8e8a69735563cce488d35f719d0b6e41f22ea8f8fd01271583ea5afe154f58'
-            'FFmpeg-LICENSE.txt' = 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'
-          }
-          foreach ($name in $expected.Keys) {
-            $file = Get-ChildItem -LiteralPath $extract -Recurse -Filter $name | Select-Object -First 1
+          $expected = @(
+            @{ Pattern = 'ffmpeg*.exe'; Hash = '3e79ae0855dce679f3911069df641e9da7dc82aec76807205607338218cd956f' },
+            @{ Pattern = 'ffprobe*.exe'; Hash = 'ee8e8a69735563cce488d35f719d0b6e41f22ea8f8fd01271583ea5afe154f58' },
+            @{ Pattern = 'FFmpeg-LICENSE.txt'; Hash = 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768' }
+          )
+          $allFiles = Get-ChildItem -LiteralPath $extract -Recurse -File
+          foreach ($item in $expected) {
+            $file = $allFiles | Where-Object { $_.Name -like $item.Pattern } | Select-Object -First 1
             if (-not $file) {
-              throw "Installer is missing $name"
+              Write-Host 'Installer contents:'
+              $allFiles | ForEach-Object { Write-Host $_.FullName }
+              throw "Installer is missing a file matching $($item.Pattern)"
             }
             $actual = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $expected[$name]) {
-              throw "Hash mismatch for ${name}: expected $($expected[$name]), got $actual"
+            if ($actual -ne $item.Hash) {
+              throw "Hash mismatch for $($file.Name): expected $($item.Hash), got $actual"
             }
-            Write-Host "Verified $name"
+            Write-Host "Verified $($file.Name)"
           }
 
       - name: Upload Windows artifact

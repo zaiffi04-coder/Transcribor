@@ -48,6 +48,14 @@ Resolved JavaScript versions are recorded in `package-lock.json`; native pins ar
 | whisper-rs-sys | `0.15.0` | https://codeberg.org/tazz4843/whisper-rs | crate SHA-256 `6986c0fe081241d391f09b9a071fbcbb59720c3563628c3c829057cf69f2a56f` |
 | FFmpeg/ffprobe (Windows) | `autobuild-2026-07-31-14-10`, `ffmpeg-n7.1.5-12-g1fdbca85aa-win64-lgpl-7.1.zip` | https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases | zip SHA-256 `b7c1c846dacca68ee4ebf5c390742c973b3d5d14a6d44b061f500d8e4ac74fc0` |
 
+The pinned FFmpeg archive was extracted and the bundled files were hashed locally:
+
+| Bundled file | SHA-256 |
+|---|---|
+| `ffmpeg.exe` | `3e79ae0855dce679f3911069df641e9da7dc82aec76807205607338218cd956f` |
+| `ffprobe.exe` | `ee8e8a69735563cce488d35f719d0b6e41f22ea8f8fd01271583ea5afe154f58` |
+| `LICENSE.txt` | `da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768` |
+
 The desktop binding is pinned through `whisper-rs =0.16.0` / `whisper-rs-sys =0.15.0`;
 `whisper-rs-sys 0.15.0` vendors whisper.cpp project version `1.8.3`. Android builds against the
 newer pinned `v1.9.6` submodule. Both consume the same GGUF/`.bin` model files; the difference is
