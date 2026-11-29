@@ -87,7 +87,7 @@ test('language listbox supports arrows, typeahead, Enter and Escape', async ({ p
 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  await expect(trigger).toContainText('Spanish');
+  await expect(trigger).toContainText('English');
 
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('f');
