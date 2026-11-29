@@ -1,4 +1,6 @@
-[env]
-# whisper-rs-sys ships pregenerated FFI bindings. Using them avoids a libclang
-# dependency on Windows CI while keeping the pinned crate build reproducible.
-WHISPER_DONT_GENERATE_BINDINGS = "1"
+# Bindings for whisper-rs-sys are generated at build time on each target.
+#
+# The crate's pregenerated `src/bindings.rs` contains glibc layout assertions
+# that fail on `x86_64-pc-windows-msvc`, so do not set
+# `WHISPER_DONT_GENERATE_BINDINGS` here. Windows CI provisions LLVM/libclang
+# before running cargo.

@@ -22,7 +22,7 @@ We need a free, local, no-API transcriptor that targets **Windows .exe** and **A
 - No cloud STT/API cost.
 
 ### Negative
-- Native transcription implementation is duplicated per platform (Rust vs Kotlin/JNI).
+- Native transcription implementation is duplicated per platform (Rust vs Java/JNI).
 - Mobile local inference can be slow and memory intensive.
 - Toolchain setup is heavy (Rust, Android SDK/NDK, FFmpeg/whisper native builds).
 

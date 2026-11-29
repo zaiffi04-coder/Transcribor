@@ -38,23 +38,14 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri -> target
 
-      - name: Rust unit tests
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
-
-      - name: Verify release version
+      - name: Configure libclang for whisper-rs-sys
         shell: pwsh
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -match '^v\d+\.\d+\.\d+$') {
-            $expected = $tag.Substring(1)
-            $tauri = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-            $pkg = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
-            if ($expected -ne $tauri -or $expected -ne $pkg) {
-              throw "Tag $tag does not match versions: tauri=$tauri package=$pkg"
-            }
-          } else {
-            Write-Host "Not a version tag ($tag); skipping version guard."
+          $llvmBin = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $llvmBin 'libclang.dll'))) {
+            throw "Expected libclang.dll at $llvmBin"
           }
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Provision pinned FFmpeg sidecars
         shell: pwsh
@@ -89,6 +80,24 @@ jobs:
           }
           Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $binDir 'FFmpeg-LICENSE.txt') -Force
           Get-ChildItem -LiteralPath $binDir | Select-Object Name,Length
+
+      - name: Rust unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Verify release version
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -match '^v\d+\.\d+\.\d+$') {
+            $expected = $tag.Substring(1)
+            $tauri = (Get-Content apps/desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+            $pkg = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+            if ($expected -ne $tauri -or $expected -ne $pkg) {
+              throw "Tag $tag does not match versions: tauri=$tauri package=$pkg"
+            }
+          } else {
+            Write-Host "Not a version tag ($tag); skipping version guard."
+          }
 
       - name: Build Tauri app
         run: npm run tauri:build -- --bundles nsis

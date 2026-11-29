@@ -1,6 +1,6 @@
 # Mobile App (Capacitor Android)
 
-Stack: **Capacitor v7 + React + Vite + TypeScript + Kotlin/Gradle**.
+Stack: **Capacitor v7 + React + Vite + TypeScript + Java/Gradle**.
 
 ## Current state
 
@@ -11,11 +11,13 @@ The shell, adapter, and native Android platform are committed:
 - `src/provider.ts` — shared provider contract implementation.
 - `android/app/src/main/java/com/transcriptor/app/` — `TranscriptionPlugin` (SAF pick/save, job
   registry, cancellation, progress events, model storage) and the dataSync foreground service.
-- `android/app/src/main/cpp/` — JNI/CMake stub with the 16 kHz mono PCM16 WAV contract.
+- `android/app/src/main/cpp/` — JNI/CMake bridge to pinned whisper.cpp with the 16 kHz mono PCM16
+  WAV contract.
 - `android/` — generated Capacitor platform project (Gradle 8.11.1, compileSdk 35).
 
-MediaCodec decoding and whisper.cpp JNI inference are still unconfigured and report explicit errors;
-no fake transcripts are produced. See `docs/TASKS.md`.
+MediaCodec decoding and local whisper.cpp JNI inference are implemented with cancellable chunk
+progress; failures report explicit error codes and never produce fake transcripts. See
+`docs/TASKS.md`.
 
 ## Development
 

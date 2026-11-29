@@ -14,7 +14,7 @@ Transcriptor uses a **shared React UI** with **platform-specific local transcrip
                 │                               │
 ┌───────────────▼───────────────┐   ┌──────────▼──────────────┐
 │      Tauri Desktop Adapter     │   │   Capacitor Android Adpt │
-│  Rust commands/events          │   │  Plugin + Kotlin/JNI     │
+│  Rust commands/events          │   │  Plugin + Java/JNI       │
 │  ffmpeg + whisper.cpp/rs       │   │  MediaCodec + whisper.cpp│
 └───────────────┬───────────────┘   └──────────▼──────────────┘
                 │                               │

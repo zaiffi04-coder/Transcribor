@@ -66,7 +66,7 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] Tests: 16 unit tests pass; browser UI smoke, axe and XIAS gates pass in CI; sample-audio integration still pending.
 - [x] CI checks: tests, typecheck, web build, browser/axe and XIAS design gates (see `docs/CI-PLAN.md`).
 - [x] GitHub Actions: `ci.yml`, reusable desktop/Android builds, manual build and tag-triggered draft release.
-- [ ] CI secrets/variables: Android signing keystore, optional FFmpeg sidecar URL/hash, optional Windows signing/updater key.
+- [ ] CI secrets/variables: Android signing keystore, optional Windows signing/updater key (FFmpeg is pinned in the workflow).
 - [x] Select MIT license; GitHub remote configured and `master` pushed.
 
 ## MVP scope

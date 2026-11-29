@@ -22,8 +22,8 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Local whisper.cpp adapter. The stub library deliberately fails until
-    // whisper.cpp is pinned; see src/main/cpp/CMakeLists.txt.
+    // Local whisper.cpp adapter built from the pinned third_party/whisper.cpp submodule;
+    // see src/main/cpp/CMakeLists.txt.
     externalNativeBuild {
         cmake {
             path file('src/main/cpp/CMakeLists.txt')
