@@ -3,6 +3,16 @@ name: Build artifacts
 # Manual artifact build. Uploads are artifacts only, never a published release.
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "Which artifacts to build"
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - desktop
+          - android
 
 permissions:
   contents: read
@@ -10,6 +20,7 @@ permissions:
 jobs:
   desktop:
     name: Desktop
+    if: inputs.target == 'both' || inputs.target == 'desktop'
     permissions:
       contents: write
     uses: ./.github/workflows/_build-desktop.yml
@@ -19,6 +30,7 @@ jobs:
 
   android:
     name: Android
+    if: inputs.target == 'both' || inputs.target == 'android'
     permissions:
       contents: write
     uses: ./.github/workflows/_build-android.yml

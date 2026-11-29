@@ -36,7 +36,7 @@ download (see `docs/SECURITY-PRIVACY.md`).
 ```text
 .github/workflows/
   ci.yml                  # PR/push: fast checks, no native builds
-  build.yml               # workflow_dispatch: build both targets as artifacts only
+  build.yml               # workflow_dispatch: target=both|desktop|android, artifacts only
   release.yml             # push tags v*: create/update draft release with both targets
   _build-desktop.yml      # reusable workflow (workflow_call)
   _build-android.yml      # reusable workflow (workflow_call)
@@ -44,7 +44,8 @@ download (see `docs/SECURITY-PRIVACY.md`).
 
 `build.yml` and `release.yml` call the same reusable workflows with an input
 `upload_to_release: false/true`. This avoids duplicated job YAML and guarantees that a manual build
-and a release build use the same steps.
+and a release build use the same steps. `build.yml` also accepts a `target` input
+(`both`, `desktop`, or `android`) so a single platform can be built without rebuilding the other.
 
 ### `ci.yml`
 
