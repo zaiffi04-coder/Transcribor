@@ -31,7 +31,8 @@
 
 ## CI / release (GitHub Actions — see `docs/CI-PLAN.md`)
 
-- [ ] Push repository to GitHub; configure branch protection.
+- [x] Push repository to GitHub (`master` at `zaiffi04-coder/Transcribor`).
+- [ ] Configure branch protection.
 - [x] Scaffold real Tauri `apps/desktop/src-tauri` and Capacitor `apps/mobile/android` projects.
 - [x] Add `.nvmrc`, `package-lock.json`, and stable build scripts (`build`, `tauri:build`, `cap:sync`).
 - [x] Add `ci.yml` (tests, typecheck, web build — no secrets, no native builds).
@@ -67,7 +68,8 @@
 - [ ] Pin a trusted whisper.cpp/whisper-rs revision and implement `WhisperEngine` inference.
 - [ ] Configure/pin an FFmpeg sidecar (LGPL build) so probe/extract work out of the box.
 - [ ] Pin real SHA-256 digests for the model catalog.
-- [ ] Windows `.exe` build and smoke test via CI.
+- [x] Windows `.exe` build via CI (`build.yml` target `desktop`).
+- [ ] Windows `.exe` smoke test on a real machine.
 
 ## Android adapter (Capacitor 7)
 
@@ -81,7 +83,8 @@
 - [x] Wire `CapacitorTranscriptionProvider` into `apps/mobile/src/main.tsx`.
 - [ ] Pin whisper.cpp and implement JNI inference with small quantized models.
 - [ ] Implement MediaCodec/MediaExtractor decoding to 16 kHz mono PCM16 WAV.
-- [ ] APK/AAB build and device smoke test via CI.
+- [x] APK/AAB build via CI (`build.yml` target `android`; unsigned until keystore secrets are set).
+- [ ] APK/AAB device smoke test.
 
 ## Quality
 
