@@ -15,3 +15,12 @@ jobs:
     with:
       upload_to_release: false
     secrets: inherit
+
+  android:
+    name: Android probe
+    permissions:
+      contents: write
+    uses: ./.github/workflows/_build-android.yml
+    with:
+      upload_to_release: false
+    secrets: inherit
