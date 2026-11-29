@@ -45,7 +45,8 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] Stream phased progress events with chunk/ETA detail to the frontend.
 - [x] Export transcripts and save to a user-selected location via native dialog.
 - [x] Cancellation + RAII temporary-file cleanup.
-- [ ] Package and smoke-test Windows `.exe` via CI.
+- [x] Package Windows `.exe` via CI (`build.yml` target `desktop` or `both`).
+- [ ] Smoke-test Windows `.exe` on a real machine.
 
 ### M3 - Android MVP (Capacitor)
 - [x] Initialize Capacitor app shell with same React UI and committed Android platform.
@@ -54,7 +55,8 @@ Build a professional, free, local, no-API transcriptor with:
 - [ ] Native Android: run pinned whisper.cpp via JNI/NDK (small quantized models); stub currently reports `ENGINE_NOT_CONFIGURED`.
 - [x] SAF/file picking (no `File.path` assumption), foreground service + notification for long jobs.
 - [x] Cancellation + temporary-file cleanup and structured errors.
-- [ ] Package and smoke-test APK/AAB via CI.
+- [x] Package APK/AAB via CI (`build.yml` target `android` or `both`; unsigned until keystore secrets are set).
+- [ ] Smoke-test APK/AAB on a real device.
 
 ### M4 - Quality & productization
 - [x] Model manager UI: download, progress, delete, storage usage (native checksum verification paths implemented; digests still need pinning).
@@ -65,7 +67,7 @@ Build a professional, free, local, no-API transcriptor with:
 - [x] CI checks: tests, typecheck, web build (see `docs/CI-PLAN.md`).
 - [x] GitHub Actions: `ci.yml`, reusable desktop/Android builds, manual build and tag-triggered draft release.
 - [ ] CI secrets/variables: Android signing keystore, optional FFmpeg sidecar URL/hash, optional Windows signing/updater key.
-- [x] Select MIT license; GitHub remote/push remains an external prerequisite.
+- [x] Select MIT license; GitHub remote configured and `master` pushed.
 
 ## MVP scope
 
