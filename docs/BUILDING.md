@@ -11,6 +11,7 @@ Actions for platform builds.
 |---|---|---|---|
 | Node.js 22 | yes | yes | See root `.nvmrc` |
 | Rust stable 1.88+ and cargo | yes | no | Tauri backend; `whisper-rs-sys 0.15` requires 1.88 |
+| LLVM/libclang | yes | no | `whisper-rs-sys` generates target-correct FFI bindings during build |
 | Tauri CLI/prereqs | yes | no | Windows build deps |
 | JDK 21 | no | yes | Capacitor 7 / Gradle 8.11.1 |
 | Android SDK 35 + NDK/CMake | no | yes | APK/JNI build |
@@ -37,9 +38,10 @@ npm run test:e2e
 ## Desktop
 
 The Windows workflow provisions pinned LGPL FFmpeg/ffprobe binaries into
-`apps/desktop/src-tauri/binaries/` and bundles them as Tauri sidecars. The same directory is ignored
-by git; do not commit the downloaded executables. For a local build, supply equivalent pinned
-binaries or use the env overrides below.
+`apps/desktop/src-tauri/binaries/` before running `cargo test` or `tauri build`; Tauri's build script
+validates every configured `resource`/`externalBin` path, so running tests before provisioning fails
+with a missing-resource error. The same directory is ignored by git; do not commit the downloaded
+executables. For a local build, supply equivalent pinned binaries or use the env overrides below.
 
 ```bash
 # optional local overrides when not using bundled sidecars
@@ -53,9 +55,13 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
 Output: `apps/desktop/src-tauri/target/release/bundle/nsis/*.exe`.
 
-Desktop inference uses `whisper-rs =0.16.0` and `whisper-rs-sys =0.15.0` with pregenerated bindings
-(`.cargo/config.toml`). The engine reads only 16 kHz mono PCM16 WAV, splits it into 30 s windows with
-1 s overlap, emits partial events after each window, and checks an abort flag inside Whisper.
+Desktop inference uses `whisper-rs =0.16.0` and `whisper-rs-sys =0.15.0`. Bindings are generated for
+the active target from libclang; the crate's pregenerated `src/bindings.rs` contains glibc layout
+assertions that do not compile on `x86_64-pc-windows-msvc`, so
+`WHISPER_DONT_GENERATE_BINDINGS` is deliberately not set. Windows CI exports `LIBCLANG_PATH` from
+the runner's LLVM installation before `cargo test` and `tauri build`. The engine reads only 16 kHz
+mono PCM16 WAV, splits it into 30 s windows with 1 s overlap, emits partial events after each window,
+and checks an abort flag inside Whisper.
 
 ## Android
 

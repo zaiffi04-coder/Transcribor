@@ -17,7 +17,7 @@ use crate::engine::{self, ChunkRequest};
 use crate::error::{code, AppError, Result};
 use crate::events::{JobEvent, JOB_EVENT};
 use crate::models;
-use crate::types::{JobSnapshot, JobStatus, ProgressPhase, Segment, Transcript, TranscriptionRequest};
+use crate::types::{JobSnapshot, JobStatus, ProgressPhase, Transcript, TranscriptionRequest};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -464,7 +464,7 @@ fn run_pipeline(app: &AppHandle, job: &Arc<Job>) -> Result<()> {
             Ok(())
         },
     )?;
-    let segments = output.segments;
+    let mut segments = output.segments;
     job.check_cancelled(app)?;
 
     // Phase 4: merge. Overlap dedupe/offsets live in @transcriptor/core; native side
