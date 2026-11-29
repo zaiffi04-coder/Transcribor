@@ -3,9 +3,14 @@ name: Build probe
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   desktop:
     name: Desktop probe
+    permissions:
+      contents: write
     uses: ./.github/workflows/_build-desktop.yml
     with:
       upload_to_release: false
