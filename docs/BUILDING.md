@@ -105,8 +105,20 @@ with `DS_REQUIRE_BROWSER=1`, so a missing browser fails instead of silently pass
 `accuracy_report.mjs` audits the kit's own examples, not this app, so it is not part of our gate.
 
 The generated harness is ignored by git. Reports and traces are written to `playwright-report/` and
-`test-results/` on failure. CI run `46228973715` passed all unit tests, typechecks, web builds,
+`test-results/` on failure. CI run `46234816450` passed all unit tests, typechecks, web builds,
 Playwright/axe tests and XIAS design gates.
+
+## Verified CI artifacts
+
+| Artifact | Run | Bytes | SHA-256 |
+|---|---|---:|---|
+| `Transcriptor_0.1.0_x64-setup.exe` | `46234817604` | 73,803,317 | `f785f3bff45e4e0f6dcfb0f72acf3a8605871a281753df12b2420dbc3fd65ab2` |
+| `app-release.apk` | `46233251192` | 14,108,526 | `e1b9696628faebdde3de4e074eaa1cd399aa966c8d28f554e0ec81a334fb290e` |
+| `app-release.aab` | `46233251192` | 12,023,664 | `d33560e89acee825c454ba11ef8cbeae16e13f04f166c5f16dadc0a295ea79d1` |
+
+The Windows installer check extracts the NSIS archive and verifies the bundled FFmpeg binaries and
+LGPL license against the digests in `THIRD_PARTY_NOTICES.md`. The APK verifies with v1/v2 signatures
+and reports package `com.transcriptor.app`, `versionName=0.1.0`, `minSdk=23`, `targetSdk=35`.
 
 ## GitHub Actions
 

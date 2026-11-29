@@ -1,11 +1,12 @@
 # CI / Release Plan (GitHub Actions)
 
-Status: **workflows, native adapters and pinned local engines are implemented**. The repository is
-pushed to `zaiffi04-coder/Transcribor` on `master`. Prior CI run `46228973715` was green for unit
-tests, typecheck, web builds, Playwright/axe and XIAS design gates. Prior Android build run
-`46229097720` produced an installable debug-key signed APK/AAB and passed `apksigner`, `aapt2` and
-`jarsigner` verification. A fresh CI/native build is required to verify the engine changes; see
-`docs/TASKS.md` for remaining platform smoke tests.
+Status: **workflows, native adapters and pinned local engines are implemented and CI-verified**.
+The repository is pushed to `zaiffi04-coder/Transcribor` on `master`. CI run `46234816450` was green
+for unit tests, typecheck, web builds, Playwright/axe and XIAS design gates. Native build run
+`46233251192` produced the Windows NSIS `.exe` and installable debug-key signed APK/AAB; the APK
+passed `apksigner` and `aapt2` verification. Desktop verification run `46234817604` additionally
+extracted the NSIS installer and verified the bundled `ffmpeg.exe`, `ffprobe.exe`, and
+`FFmpeg-LICENSE.txt` by SHA-256. Real-machine and device smoke tests remain; see `docs/TASKS.md`.
 
 ## 1. Target outcomes
 
@@ -156,7 +157,7 @@ established.
 3. ✅ Implement shared contract adapters in Rust and Java/JNI.
 4. ✅ Add `ci.yml` and verify tests/typecheck/web builds locally.
 5. ✅ Add `_build-desktop.yml`, `_build-android.yml`, and `build.yml`; verify artifacts on GitHub.
-6. ✅ Pin native sources/models and wire FFmpeg sidecars; fresh artifact verification pending.
+6. ✅ Pin native sources/models, wire FFmpeg sidecars, and verify built artifacts and bundled sidecars.
 7. ✅ Signature verification and generated release notes are wired; publish approval is gated by `PUBLISH_RELEASES`. Android signing secrets remain optional.
 
 ## 8. Definition of done

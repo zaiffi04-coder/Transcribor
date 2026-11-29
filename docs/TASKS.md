@@ -45,7 +45,8 @@
 - [x] Wire `apksigner verify --print-certs` for signed Android builds.
 - [x] Optional publish job with `release-approval` environment, gated by `PUBLISH_RELEASES=true`.
 - [ ] Add GitHub secrets/variables: Android keystore/alias/passwords, optional Windows signing/updater key. FFmpeg is pinned in the workflow.
-- [x] Verify Android artifact signatures and package metadata in CI: `apksigner`, `aapt2`, `jarsigner` passed with the debug-key fallback (run `46229097720`).
+- [x] Verify Android artifact signatures and package metadata in CI: `apksigner` and `aapt2` passed with the debug-key fallback (run `46233251192`).
+- [x] Verify Windows installer bundles pinned FFmpeg/ffprobe and LGPL license by extracted SHA-256 (run `46234817604`).
 - [ ] Verify produced `.exe` and `.apk` on real machines/devices.
 
 ## Repo hygiene / blockers (full-repo sweep)
@@ -71,7 +72,7 @@
   1 s overlap, abort callback, real `etaMs`, partial events and Rust merge tests.
 - [x] Pin LGPL FFmpeg/ffprobe zip by SHA-256, bundle Tauri `externalBin` sidecars and license.
 - [x] Pin and locally verify SHA-256 digests/sizes for all three model catalog entries.
-- [x] Windows `.exe` build via CI (`build.yml` target `desktop`).
+- [x] Windows `.exe` build via CI (`build.yml` target `desktop`; verified in run `46234817604`).
 - [ ] Windows `.exe` smoke test on a real machine.
 
 ## Android adapter (Capacitor 7)
